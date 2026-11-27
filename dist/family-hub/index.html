@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="theme-color" id="theme-color" content="#f7f7f0">
+  <meta name="description" content="A private family planner for the calendar, tasks, shopping, projects and notes.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Family Hub</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch.png">
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-text="skip">Skip to content</a>
+  <div class="layout">
+    <aside class="rail">
+      <button type="button" class="brand" data-action="route" data-value="dashboard">
+        <img src="./icons/icon-192.png" width="40" height="40" alt="">
+        <span>Family Hub</span>
+      </button>
+      <nav id="navigation" aria-label="Planner"></nav>
+      <div class="rail-foot">
+        <div class="zone" id="zone"></div>
+        <button type="button" class="rail-action" id="install" data-action="install" hidden></button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div id="connection" class="connection"></div>
+        <div class="tools">
+          <label class="sr-only" for="language" data-text="language">Language</label>
+          <select class="tool-button language" id="language">
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+          </select>
+          <button type="button" class="tool-button icon-button" data-action="theme" id="theme"></button>
+          <button type="button" class="tool-button" data-action="lock" id="lock" hidden></button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="mobile-zone" id="mobile-zone"></footer>
+    </div>
+  </div>
+  <div class="toast" id="notice" role="status" aria-live="polite" hidden></div>
+  <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description"></dialog>
+  <noscript>Family Hub needs JavaScript. Family Hub requiere JavaScript.</noscript>
+</body>
+</html>

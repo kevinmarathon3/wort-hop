@@ -1,0 +1,795 @@
+import {
+  ZONE, TYPES, STATUSES, PRIORITIES, FREQUENCIES, DATED, today, utcDay, addDays, addMonths, monday,
+  dateLabel, dateTimeLabel, wallTime, occurrencesBetween, nextPending, isDone, occurrenceReminder,
+  toggleCompletion, validateEntry
+} from './model.mjs';
+import { GitHubStore, DEFAULT_REPO } from './github.mjs';
+import { text } from './strings.mjs';
+
+const $ = selector => document.querySelector(selector);
+const main = $('#main');
+const dialog = $('#dialog');
+const guide = 'https://github.com/kevinmarathon3/wort-hop/tree/main/docs/family-hub';
+const themeMedia = matchMedia('(prefers-color-scheme: dark)');
+const routes = ['dashboard', 'calendar', 'tasks', 'shopping', 'projects', 'notes', 'settings'];
+const checkedTypes = ['task', 'reminder', 'shopping', 'milestone', 'project'];
+const icons = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2"/>',
+  tasks: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 9 2 2 4-4m-6 9h8"/>',
+  shopping: '<path d="M4 9h16l-1.5 11h-13zM8 9l4-6 4 6m-6 4v3m4-3v3"/>',
+  projects: '<path d="M3 7h7l2 2h9v10H3zM3 7V5h7l2 2"/>',
+  notes: '<path d="M5 3h14v14l-4 4H5zM14 21v-5h5M8 8h8m-8 4h8"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-.8 2.4-2 .8L5 5l-2 3 1.8 1.8v2.4L3 14l2 3 2.2-.9 2 .9.8 2.5h4l.8-2.5 2-.9 2.2.9 2-3-1.8-1.8V9.8L21 8l-2-3-2.2 1.2-2-.8L14 3z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  moon: '<path d="M20.5 14a8.6 8.6 0 0 1-10.6-10A8.8 8.8 0 1 0 20.5 14z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="m6 6 12 12M6 18 18 6"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8m-8 12a2 2 0 0 0 4 0"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5m-4-3.5a7.5 7.5 0 0 1 12.3-2L20 12M4 12l2.7 5.5A7.5 7.5 0 0 0 19 15.5"/>',
+  flag: '<path d="M5 21V4m0 1c5-4 9 4 14 0v10c-5 4-9-4-14 0"/>'
+};
+const typeIcon = { appointment: 'calendar', task: 'tasks', reminder: 'bell', shopping: 'shopping', project: 'projects', milestone: 'flag', note: 'notes' };
+
+function pref(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem('family-hub:' + key);
+    localStorage.setItem('family-hub:' + key, value);
+  } catch {
+    return null;
+  }
+  return value;
+}
+
+let language = pref('language') || (navigator.language.startsWith('es') ? 'es' : 'en');
+if (!Object.hasOwn(text, language)) language = 'en';
+let theme = pref('theme');
+let route = 'dashboard';
+let mode = 'locked';
+let store = null;
+let family = null;
+let familySha = null;
+let entries = new Map();
+let busy = false;
+let syncedAt = 0;
+let calDate = today();
+let calMode = 'month';
+const filters = { tasks: 'all', shopping: 'all' };
+let installPrompt;
+let noticeTimer;
+let opener;
+
+const t = key => text[language][key] ?? text.en[key] ?? key;
+const locale = () => language === 'es' ? 'es-MX' : 'en-US';
+const escape = value => String(value ?? '').replace(/[&<>"']/g, character =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + icons[name] + '</svg>';
+const tile = (name, color = '') => '<span class="tile ' + color + '">' + icon(name) + '</span>';
+const typeText = type => t(type === 'shopping' ? 'shopItem' : type);
+const fullDate = date => dateLabel(date, locale(), { weekday: 'long', month: 'long', day: 'numeric' });
+const dateMonth = date => dateLabel(date, locale(), { month: 'long', year: 'numeric' });
+const timeStamp = value => new Intl.DateTimeFormat(locale(), { timeZone: ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const memberName = (id, fallbackIndex) => {
+  const index = family.members.findIndex(member => member.id === id);
+  return family.members[index]?.name || (index >= 0 || fallbackIndex !== undefined
+    ? t('member') + ' ' + ((fallbackIndex ?? index) + 1) : id);
+};
+
+function button(action, label, options = {}) {
+  const { value, date, css = 'button', glyph, pressed, aria, disabled = false } = options;
+  return '<button type="button" class="' + css + '" data-action="' + action + '"' +
+    (value !== undefined ? ' data-value="' + escape(value) + '"' : '') +
+    (date ? ' data-date="' + escape(date) + '"' : '') +
+    (pressed !== undefined ? ' aria-pressed="' + pressed + '"' : '') +
+    (aria ? ' aria-label="' + escape(aria) + '"' : '') + (disabled ? ' disabled' : '') + '>' +
+    (glyph ? icon(glyph) : '') + escape(label) + '</button>';
+}
+
+function setTheme() {
+  const dark = theme === 'dark' || (theme !== 'light' && themeMedia.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('#theme-color').content = dark ? '#14221c' : '#f7f7f0';
+  $('#theme').innerHTML = icon(dark ? 'sun' : 'moon');
+  $('#theme').title = t(dark ? 'light' : 'dark');
+  $('#theme').setAttribute('aria-label', $('#theme').title);
+}
+
+function renderFrame() {
+  document.documentElement.lang = language;
+  $('#language').value = language;
+  for (const node of document.querySelectorAll('[data-text]')) node.textContent = t(node.dataset.text);
+  const nav = $('#navigation');
+  nav.setAttribute('aria-label', t('planner'));
+  nav.innerHTML = mode === 'locked' ? '' : routes.map(name =>
+    '<button type="button" class="nav-button" data-action="route" data-value="' + name + '"' +
+    (route === name ? ' aria-current="page"' : '') + '>' + icon(name) + escape(t(name)) + '</button>').join('');
+  nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const connection = $('#connection');
+  connection.className = 'connection ' + mode;
+  connection.innerHTML = '<span class="status-dot" aria-hidden="true"></span>' + escape(
+    navigator.onLine === false ? t('offline') : t(mode === 'private' ? 'connected' : mode));
+  $('#lock').hidden = mode === 'locked';
+  $('#lock').textContent = t('lock');
+  for (const node of [$('#zone'), $('#mobile-zone')]) node.innerHTML = icon('clock') + escape(t('zone'));
+  $('#install').hidden = !installPrompt;
+  $('#install').innerHTML = icon('download') + escape(t('install'));
+  setTheme();
+}
+
+function pageHead(heading, type, date) {
+  return '<div class="page-head"><div><p>' + escape(fullDate(today())) + '</p><h1>' +
+    escape(t(heading)) + '</h1></div>' +
+    (type ? '<div class="actions">' + (mode === 'private' ? button('sync', '', {
+      css: 'icon-button', glyph: 'refresh', aria: t('sync'), disabled: busy
+    }) : '') + button('new', t('newEntry'), { value: type, date, css: 'button primary', glyph: 'plus' }) + '</div>' : '') +
+    '</div>';
+}
+
+function landing() {
+  return pageHead('dashboardTitle') + '<div class="welcome"><section class="hero"><h2>' +
+    escape(t('welcome')) + '</h2><p>' + escape(t('welcomeDetail')) + '</p><div class="actions">' +
+    button('connect', t('connect'), { css: 'button primary', glyph: 'lock' }) +
+    button('demo', t('tryDemo'), { css: 'button secondary' }) +
+    '</div></section><section class="panel intro-side"><h2>' + escape(t('access')) + '</h2><p class="muted">' +
+    escape(t('accessInfo')) + '</p><p class="intro-detail">' + icon('lock') + escape(t('inPrivate')) +
+    '</p><p class="intro-detail">' + icon('clock') + escape(t('sessionOnly')) +
+    '</p><a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) + '</a></section></div>';
+}
+
+const getEntries = () => [...entries.values()].map(row => row.entry);
+const byTitle = (a, b) => a.title.localeCompare(b.title, locale());
+const compareDated = (a, b) => (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99') ||
+  (a.entry.dueTime || '').localeCompare(b.entry.dueTime || '') || byTitle(a.entry, b.entry);
+
+function listDate(entry, includeDoneToday = false) {
+  if (!entry.dueDate || !entry.recurrence || entry.status === 'done') return entry.dueDate;
+  const day = today();
+  if (includeDoneToday && isDone(entry, day)) return day;
+  return nextPending(entry, day, '9999-12-31');
+}
+
+function row(entry, date = listDate(entry), stamp = null) {
+  const done = isDone(entry, date);
+  const overdue = date && !done && date < today() && ['task', 'milestone', 'project'].includes(entry.type);
+  const check = checkedTypes.includes(entry.type) && (!entry.recurrence || date || entry.status === 'done')
+    ? button('toggle', '', { value: entry.id, date, css: 'check', glyph: done ? 'check' : undefined,
+      pressed: done, aria: t(done ? 'undoAction' : 'doneAction') + ' · ' + entry.title, disabled: busy })
+    : tile(typeIcon[entry.type], entry.type);
+  const metadata = [
+    stamp ? timeStamp(stamp) : date ? dateTimeLabel(date, entry.dueTime, locale()) : '',
+    entry.assigneeIds.map(id => memberName(id)).join(', '),
+    entry.recurrence ? t(entry.recurrence.frequency) : '',
+    entry.status === 'in_progress' ? t('in_progress') : '',
+    entry.status === 'done' && !checkedTypes.includes(entry.type) ? t('done') : ''
+  ].filter(Boolean).map(value => '<span>' + escape(value) + '</span>').join('');
+  return '<li class="entry-row' + (done ? ' done' : '') + '">' + check +
+    '<button type="button" class="entry-main" data-action="edit" data-value="' + entry.id + '"><strong>' +
+    escape(entry.title) + '</strong><span class="row-meta">' + metadata +
+    (entry.priority !== 'normal' ? '<span class="pill ' + entry.priority + '">' + escape(t(entry.priority)) + '</span>' : '') +
+    (overdue ? '<span class="pill overdue">' + escape(t('overdue')) + '</span>' : '') + '</span></button></li>';
+}
+
+function listing(items, empty = 'noEntries') {
+  return items.length ? '<ul class="entry-list">' +
+    items.map(item => row(item.entry, item.date === undefined ? listDate(item.entry) : item.date, item.stamp)).join('') +
+    '</ul>' : '<p class="empty">' + escape(t(empty)) + '</p>';
+}
+
+function panel(title, glyph, color, items, fallback, href) {
+  return '<section class="panel"><div class="panel-head"><div>' + tile(glyph, color) + '<h2>' +
+    escape(t(title)) + '</h2></div>' + (href ? button('route', t(href), { value: href, css: 'text-button' }) : '') +
+    '</div>' + listing(items, fallback) + '</section>';
+}
+
+function calendarEntries(from, through) {
+  return getEntries()
+    .flatMap(entry => occurrencesBetween(entry, from, through).map(date => ({ entry, date }))).sort(compareDated);
+}
+
+function remindersWithin(start, end) {
+  return getEntries().filter(entry => entry.status !== 'done' && entry.reminders.length)
+    .flatMap(entry => occurrencesBetween(entry, today(start), addDays(today(end), 31))
+      .filter(date => !isDone(entry, date))
+      .flatMap(date => entry.reminders.map(reminder => ({ entry, date, stamp: occurrenceReminder(reminder, entry, date) }))))
+    .filter(item => Date.parse(item.stamp) >= +start && Date.parse(item.stamp) < +end)
+    .sort((a, b) => a.stamp.localeCompare(b.stamp));
+}
+
+function dashboard() {
+  const day = today();
+  const end = addDays(day, 6);
+  const all = getEntries();
+  const horizon = addDays(day, 90);
+  const upcoming = calendarEntries(day, horizon)
+    .filter(item => item.entry.type === 'appointment' && !isDone(item.entry, item.date));
+  if (upcoming.length < 4) {
+    for (const entry of all.filter(item => item.type === 'appointment')) {
+      const date = nextPending(entry, addDays(horizon, 1), '9999-12-31');
+      if (date) upcoming.push({ entry, date });
+    }
+    upcoming.sort(compareDated);
+  }
+  const tasks = all.filter(entry => entry.type === 'task' && entry.status !== 'done')
+    .map(entry => ({ entry, date: listDate(entry) })).sort(compareDated);
+  const deadlines = all.filter(entry => ['task', 'milestone', 'project'].includes(entry.type) && entry.status !== 'done')
+    .map(entry => ({ entry, date: listDate(entry) })).filter(item => item.date && item.date <= end).sort(compareDated);
+  const now = new Date();
+  const shopping = all.filter(entry => entry.type === 'shopping' && entry.status !== 'done')
+    .map(entry => ({ entry, date: listDate(entry) })).sort(compareDated);
+  const stats = [
+    ['todayCount', calendarEntries(day, day).filter(({ entry, date }) => !isDone(entry, date)).length],
+    ['activeTasks', tasks.length],
+    ['upcomingCount', upcoming.filter(item => item.date <= end).length]
+  ].map(([label, count]) => '<div><dt>' + escape(t(label)) + '</dt><dd>' + count + '</dd></div>').join('');
+  return pageHead('dashboardTitle', 'task') + '<section class="hero"><h2>' + escape(t('todayHeading')) +
+    '</h2><dl class="hero-stat">' + stats + '</dl></section><div class="dashboard-grid">' +
+    panel('upcoming', 'calendar', 'appointment', upcoming.slice(0, 4), 'noAppointments', 'calendar') +
+    panel('nextDue', 'flag', '', deadlines.slice(0, 4), 'noPending', 'tasks') +
+    panel('reminderHeading', 'bell', 'reminder', remindersWithin(now, wallTime(addDays(day, 7), '00:00')).slice(0, 4), 'noNotifications') +
+    panel('shopping', 'shopping', 'shopping', shopping.slice(0, 4), 'noPending', 'shopping') + '</div>';
+}
+
+function calendar() {
+  const day = today();
+  const startMonth = calDate.slice(0, 7) + '-01';
+  const start = monday(calMode === 'month' ? startMonth : calDate);
+  const end = calMode === 'month' ? addDays(monday(addDays(addMonths(startMonth, 1), -1)), 6) : addDays(start, 6);
+  const items = calendarEntries(start, end);
+  const days = [];
+  for (let date = start; date <= end; date = addDays(date, 1)) days.push(date);
+  const itemMarkup = (item, interactive) => {
+    const { entry, date } = item;
+    const css = 'cal-item ' + entry.type + (isDone(entry, date) ? ' done' : '');
+    return interactive ? button('edit', entry.title, { css, value: entry.id }) :
+      '<span class="' + css + '">' + escape(entry.title) + '</span>';
+  };
+  let grid;
+  if (calMode === 'month') {
+    grid = '<div class="weekdays" aria-hidden="true">' + days.slice(0, 7).map(date =>
+      '<div>' + escape(dateLabel(date, locale(), { weekday: 'short' })) + '</div>').join('') +
+      '</div><div class="month-grid">' + days.map(date => {
+        const scheduled = items.filter(item => item.date === date);
+        return '<button type="button" class="day-cell' + (date.slice(0, 7) === calDate.slice(0, 7) ? '' : ' outside') +
+          '" data-action="day" data-value="' + date + '" aria-pressed="' + (date === calDate) +
+          '" aria-label="' + escape(fullDate(date) + ' · ' + scheduled.length) + '"><span class="day-number' +
+          (date === day ? ' current' : '') + '">' + utcDay(date).getUTCDate() + '</span>' +
+          scheduled.slice(0, 2).map(item => itemMarkup(item, false)).join('') +
+          (scheduled.length ? '<span class="cal-count">' + scheduled.length + '</span>' : '') +
+          (scheduled.length > 2 ? '<span class="cal-more">+' + (scheduled.length - 2) + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+  } else {
+    grid = '<div class="week-grid">' + days.map(date => '<section class="week-day">' +
+      button('day', dateLabel(date, locale(), { weekday: 'short', day: 'numeric' }), {
+        value: date, css: 'text-button', aria: fullDate(date), pressed: date === calDate
+      }) + items.filter(item => item.date === date).map(item => itemMarkup(item, true)).join('') + '</section>').join('') + '</div>';
+  }
+  return pageHead('calendar', 'appointment', calDate) + '<section class="panel calendar"><div class="cal-controls"><h2>' +
+    escape(calMode === 'month' ? dateMonth(calDate) : dateLabel(start, locale(), { month: 'short', day: 'numeric' }) +
+      ' – ' + dateLabel(end, locale(), { month: 'short', day: 'numeric', year: 'numeric' })) + '</h2><div class="segment" aria-label="' +
+    escape(t('view')) + '">' + ['month', 'week'].map(value => button('calmode', t(value), { value, pressed: calMode === value })).join('') +
+    '</div><div class="toolbar">' + button('shift', t('prev'), { value: -1 }) + button('day', t('today'), { value: day }) +
+    button('shift', t('next'), { value: 1 }) + '</div></div>' + grid + '</section><section class="panel cal-day"><div class="panel-head"><h2>' +
+    escape(fullDate(calDate)) + '</h2></div>' + listing(calendarEntries(calDate, calDate), 'noDated') + '</section>';
+}
+
+function groupedList(kind) {
+  const type = kind === 'tasks' ? 'task' : 'shopping';
+  const groups = new Map();
+  for (const entry of getEntries().filter(entry => entry.type === type).sort(byTitle)) {
+    const key = entry.list;
+    const date = listDate(entry, true);
+    const match = filters[kind];
+    if ((match === 'open' && isDone(entry, date)) || (match === 'done' && !isDone(entry, date))) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ entry, date });
+  }
+  return pageHead(kind, type) + '<div class="filter-bar"><div class="segment" aria-label="' + escape(t('status')) + '">' +
+    ['all', 'open', 'done'].map(value => button('filter', t(value), { value, pressed: filters[kind] === value })).join('') +
+    '</div></div><div class="stack">' + (groups.size ? [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, locale()))
+      .map(([name, items]) => '<section class="panel"><div class="panel-head"><h2>' +
+        escape(name || t(type === 'task' ? 'sharedList' : 'shoppingList')) + '</h2></div>' +
+        listing(items.sort(compareDated)) + '</section>').join('') :
+      '<section class="panel"><p class="empty">' + escape(t('noEntries')) + '</p></section>') + '</div>';
+}
+
+function projects() {
+  const all = getEntries();
+  const top = all.filter(entry => entry.type === 'project').sort(byTitle);
+  const child = all.filter(entry => entry.type === 'milestone' || (entry.type === 'task' && entry.projectId));
+  const childPanel = items => listing(items.map(entry => ({ entry, date: listDate(entry) })).sort(compareDated), 'noLinkedItems');
+  const withoutProject = child.filter(entry => !top.some(project => project.id === entry.projectId));
+  return pageHead('projects', 'project') + '<div class="stack">' + top.map(entry =>
+    '<section class="panel"><div class="panel-head"><h2>' + escape(entry.title) + '</h2><div class="actions">' +
+    button('edit', t('editor'), { value: entry.id, css: 'text-button' }) +
+    button('milestone', t('addMilestone'), { value: entry.id, css: 'text-button', glyph: 'plus' }) + '</div></div>' +
+    '<p class="row-meta"><span class="pill ' + entry.status + '">' + escape(t(entry.status)) + '</span>' +
+    (entry.dueDate ? '<span>' + escape(dateTimeLabel(listDate(entry) || entry.dueDate, entry.dueTime, locale())) + '</span>' : '') +
+    '</p>' + (entry.details ? '<p class="note-content">' + escape(entry.details) + '</p>' : '') +
+    '<div class="project-child">' + childPanel(child.filter(item => item.projectId === entry.id)) + '</div></section>').join('') +
+    (withoutProject.length ? '<section class="panel"><h2>' + escape(t('unlinked')) + '</h2>' +
+      childPanel(withoutProject) + '</section>' : '') +
+    (!top.length && !withoutProject.length ? '<section class="panel"><p class="empty">' + escape(t('noEntries')) + '</p></section>' : '') +
+    '</div>';
+}
+
+function notes() {
+  const all = getEntries().filter(entry => entry.type === 'note').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return pageHead('notes', 'note') + '<div class="notes-grid">' + (all.length ? all.map(entry =>
+    '<article class="panel"><div class="panel-head"><div>' + tile('notes', 'note') +
+      '<h2>' + escape(entry.title) + '</h2></div>' + button('edit', t('editor'), { value: entry.id, css: 'text-button' }) + '</div>' +
+      '<p class="note-content">' + escape(entry.details) + '</p><p class="help">' + escape(timeStamp(entry.updatedAt)) +
+      '</p></article>').join('') : '<section class="panel"><p class="empty">' + escape(t('noEntries')) + '</p></section>') + '</div>';
+}
+
+function settings() {
+  return pageHead('settings') + '<div class="settings stack"><section class="panel"><div class="panel-head"><h2>' +
+    escape(t('people')) + '</h2></div><form class="form" data-form="settings"><p class="help">' + escape(t('settingsHelp')) +
+    '</p><div class="fields">' + family.members.map((member, index) => field(t('member') + ' ' + (index + 1),
+      input('member-' + index, member.name, 'text', ' maxlength="60"'))).join('') + '</div>' +
+    '<p class="form-error" role="alert"></p><div class="form-actions"><button type="submit" class="button primary"' +
+    (busy ? ' disabled' : '') + '>' + escape(t('save')) + '</button></div></form></section><section class="panel stack"><h2>' +
+    escape(t('access')) + '</h2><p class="help">' + escape(t('refreshHelp')) + '</p><div class="actions">' +
+    (mode === 'private' ? button('sync', t('sync'), { glyph: 'refresh', disabled: busy }) : '') +
+    (!installPrompt ? button('install', t('install'), { glyph: 'download' }) : '') +
+    '<a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) +
+    '</a></div></section></div>';
+}
+
+function render() {
+  renderFrame();
+  if (mode === 'locked') main.innerHTML = landing();
+  else main.innerHTML = ({
+    dashboard, calendar, tasks: () => groupedList('tasks'), shopping: () => groupedList('shopping'), projects, notes, settings
+  })[route]();
+}
+
+function announce(message, error = false) {
+  const node = $('#notice');
+  clearTimeout(noticeTimer);
+  node.textContent = message;
+  node.classList.toggle('error', error);
+  node.hidden = !message;
+  if (message && !error) noticeTimer = setTimeout(() => { node.hidden = true; }, 3800);
+}
+
+function showError(error, form) {
+  const key = error.code || error.message;
+  const message = text.en[key] ? t(key) : t('githubError');
+  const output = form?.querySelector('.form-error');
+  if (output) output.textContent = message;
+  else announce(message, true);
+}
+
+let fieldNumber = 0;
+function field(label, control, help = '') {
+  const id = 'planner-field-' + fieldNumber++;
+  const attributes = ' id="' + id + '"' + (help ? ' aria-describedby="' + id + '-help"' : '');
+  return '<div class="field"><label for="' + id + '">' + escape(label) + '</label>' +
+    control.replace(/^<(input|select|textarea)/, '<$1' + attributes) +
+    (help ? '<span class="help" id="' + id + '-help">' + escape(help) + '</span>' : '') + '</div>';
+}
+const input = (name, value = '', type = 'text', attrs = '') =>
+  '<input name="' + name + '" type="' + type + '" value="' + escape(value) + '"' + attrs + '>';
+const option = (value, label, current) => '<option value="' + escape(value) + '"' +
+  (value === current ? ' selected' : '') + '>' + escape(label) + '</option>';
+const select = (name, values, current, label = t) => '<select name="' + name + '">' +
+  values.map(value => option(value, label(value), current)).join('') + '</select>';
+const actions = (label, extra = '') => '<div class="form-actions">' + extra + button('close', t('cancel')) +
+  '<button type="submit" class="button primary">' + escape(t(label)) + '</button></div>';
+const formError = '<p class="form-error" role="alert"></p>';
+
+function openDialog(title, description, body) {
+  if (!dialog.open) opener = document.activeElement;
+  dialog.innerHTML = '<div class="dialog-head"><h2 id="dialog-title">' + escape(t(title)) + '</h2>' +
+    button('close', '', { css: 'icon-button', glyph: 'x', aria: t('close') }) +
+    '</div><div class="dialog-body"><p class="sr-only" id="dialog-description">' + escape(t(description)) +
+    '</p>' + body + '</div>';
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('[autofocus], input, select, button[type="submit"]')?.focus();
+}
+
+function restoreFocus() {
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  else main.focus({ preventScroll: true });
+  opener = null;
+}
+
+function closeDialog() {
+  if (!dialog.open) return;
+  dialog.close();
+  dialog.replaceChildren();
+  restoreFocus();
+}
+
+function connectDialog() {
+  openDialog('connect', 'accessInfo', '<form class="form" data-form="connect" autocomplete="off">' +
+    field(t('repo'), input('repo', DEFAULT_REPO, 'text', ' required spellcheck="false" autocapitalize="none"')) +
+    field(t('token'), input('token', '', 'password', ' required autofocus autocomplete="off" spellcheck="false"'), t('tokenHelp')) +
+    '<a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) + '</a>' +
+    formError + actions('connect') + '</form>');
+}
+
+function editor({ id, type = 'task', date = '', projectId = '' } = {}) {
+  if (busy) return;
+  const record = entries.get(id);
+  const entry = record?.entry;
+  const kind = entry?.type || type;
+  const assignees = entry?.assigneeIds || [];
+  const recurrence = entry?.recurrence;
+  const projects = getEntries().filter(item => item.type === 'project' && item.id !== id).sort(byTitle);
+  const chosenProject = entry?.projectId || projectId;
+  if (chosenProject && !projects.some(project => project.id === chosenProject)) {
+    projects.push({ id: chosenProject, title: t('unlinked') });
+  }
+  const project = '<select name="projectId">' + option('', t('noProject'), chosenProject) +
+    projects.map(item => option(item.id, item.title, chosenProject)).join('') + '</select>';
+  openDialog(entry ? 'editor' : 'newEntry', 'planner',
+    '<form class="form" data-form="entry" data-id="' + (id || '') + '" data-sha="' + escape(record?.sha) + '">' +
+    field(t('title'), input('title', entry?.title, 'text', ' required autofocus maxlength="120"')) +
+    '<div class="fields">' + field(t('type'), select('type', TYPES, kind, typeText)) +
+    field(t('status'), select('status', STATUSES, entry?.status || 'open')) +
+    field(t('priority'), select('priority', PRIORITIES, entry?.priority || 'normal')) +
+    '<div data-fields="list">' + field(t('list'), input('list', entry?.list, 'text', ' maxlength="60"')) + '</div>' +
+    '<div data-fields="project">' + field(t('projectLink'), project) + '</div></div>' +
+    field(t('details'), '<textarea name="details" maxlength="8000" rows="3">' + escape(entry?.details) + '</textarea>') +
+    '<fieldset><legend>' + escape(t('assignees')) + '</legend>' +
+    family.members.map(member => '<label><input type="checkbox" name="assignees" value="' + escape(member.id) + '"' +
+      (assignees.includes(member.id) ? ' checked' : '') + '>' + escape(memberName(member.id)) + '</label>').join('') + '</fieldset>' +
+    '<div class="fields"><div data-fields="date">' + field(t('date'), input('date', entry?.dueDate || date, 'date', ' min="1900-01-01" max="9999-12-31"')) +
+    '</div>' + field(t('time'), input('time', entry?.dueTime, 'time')) +
+    field(t('recurrence'), select('repeat', ['', ...FREQUENCIES], recurrence?.frequency || '', value => t(value || 'never'))) +
+    '<div data-fields="repeat">' + field(t('interval'), input('interval', recurrence?.interval || 1, 'number', ' min="1" max="99"'), t('recurrenceHelp')) +
+    '</div><div data-fields="repeat">' + field(t('until'), input('until', recurrence?.until, 'date', ' min="1900-01-01" max="9999-12-31"')) +
+    '</div></div>' + field(t('offsets'), input('offsets', entry
+      ? entry.reminders.map(item => item.offsetMinutes).join(', ')
+      : (kind === 'reminder' ? '0' : ''), 'text', ' maxlength="64"'), t('offsetsHelp')) +
+    (entry?.completedOccurrences.length ? '<p class="help">' + escape(t('repeatChanged')) + '</p>' : '') +
+    formError + actions('save', entry ? button('ask-delete', t('delete'), { value: entry.id, css: 'button danger' }) : '') + '</form>');
+  editorFields(dialog.querySelector('form'));
+}
+
+function editorFields(form) {
+  const { type, date, repeat, interval, until } = form.elements;
+  form.querySelector('[data-fields="list"]').hidden = !['task', 'shopping'].includes(type.value);
+  form.querySelector('[data-fields="project"]').hidden = !['task', 'milestone'].includes(type.value);
+  for (const node of form.querySelectorAll('[data-fields="repeat"]')) node.hidden = !repeat.value;
+  date.required = DATED.includes(type.value);
+  interval.disabled = !repeat.value;
+  until.disabled = !repeat.value;
+}
+
+function deleteDialog(id) {
+  const record = entries.get(id);
+  if (!record || busy) return;
+  const entry = record.entry;
+  const hint = entry.type === 'project' ? 'confirmProject' : entry.recurrence ? 'confirmSeries' : 'confirmDelete';
+  openDialog('confirm', hint, '<form class="form" data-form="delete" data-id="' + id + '" data-sha="' +
+    escape(record.sha) + '"><p><strong>' + escape(entry.title) + '</strong></p><p>' + escape(t(hint)) + '</p>' +
+    formError + '<div class="form-actions">' + button('edit', t('cancel'), { value: id }) +
+    '<button type="submit" class="button danger">' + escape(t('delete')) + '</button></div></form>');
+}
+
+function buildEntry(form) {
+  const previous = entries.get(form.dataset.id)?.entry;
+  const data = new FormData(form);
+  const get = name => String(data.get(name) || '').trim();
+  const title = get('title');
+  if (!title) throw new Error('emptyTitle');
+  const offsets = get('offsets') ? get('offsets').split(',').map(value => value.trim()) : [];
+  if (offsets.length > 8 || offsets.some(value => !/^\d{1,5}$/.test(value) || Number(value) > 43200) ||
+      new Set(offsets.map(Number)).size !== offsets.length) throw new Error('invalidOffsets');
+  const dueDate = get('date') || null;
+  const dueTime = get('time') || null;
+  const repeat = get('repeat');
+  const until = get('until') || null;
+  if (!dueDate && (dueTime || repeat || offsets.length)) throw new Error('setDateFirst');
+  if (repeat && until && until < dueDate) throw new Error('invalidDateInput');
+  const type = get('type');
+  const now = new Date().toISOString();
+  const status = get('status');
+  const entry = {
+    ...previous,
+    schemaVersion: 1, id: previous?.id || (form.dataset.draftId ||= crypto.randomUUID()), type, title, details: get('details'),
+    createdAt: previous?.createdAt || now, updatedAt: now, dueDate, dueTime, status, priority: get('priority'),
+    assigneeIds: [...new Set([
+      ...data.getAll('assignees'), ...(previous?.assigneeIds || []).filter(id => !family.members.some(member => member.id === id))
+    ])],
+    list: ['task', 'shopping'].includes(type) ? get('list') : '',
+    projectId: ['task', 'milestone'].includes(type) ? get('projectId') || null : null,
+    recurrence: repeat ? { ...previous?.recurrence, frequency: repeat, interval: Number(get('interval')), until } : null,
+    completedAt: status === 'done' ? previous?.completedAt || now : null,
+    completedOccurrences: [], reminders: []
+  };
+  if (entry.recurrence) {
+    entry.completedOccurrences = (previous?.completedOccurrences || []).filter(item =>
+      occurrencesBetween(entry, item.date, item.date).length);
+  }
+  entry.reminders = offsets.map(Number).sort((a, b) => a - b).map(offsetMinutes => {
+    const old = previous?.reminders.find(item => item.offsetMinutes === offsetMinutes);
+    return { ...old, id: old?.id || crypto.randomUUID(), offsetMinutes,
+      notifyAt: occurrenceReminder({ offsetMinutes }, entry, dueDate) };
+  });
+  return validateEntry(entry);
+}
+
+function applySnapshot(snapshot) {
+  family = snapshot.family;
+  familySha = snapshot.familySha;
+  entries = new Map(snapshot.entries.map(record => [record.entry.id, record]));
+  syncedAt = Date.now();
+}
+
+async function connect(form) {
+  const data = new FormData(form);
+  const tokenInput = form.elements.token;
+  const token = String(data.get('token')).trim();
+  tokenInput.value = '';
+  const connecting = new GitHubStore(String(data.get('repo')).trim(), token);
+  store = connecting;
+  try {
+    const snapshot = await connecting.load();
+    if (store !== connecting || !form.isConnected) return;
+    applySnapshot(snapshot);
+    mode = 'private';
+    route = 'dashboard';
+    closeDialog();
+    render();
+    main.focus({ preventScroll: true });
+  } catch (error) {
+    connecting.close();
+    if (store === connecting) store = null;
+    if (form.isConnected) throw error;
+  }
+}
+
+function demo() {
+  mode = 'demo';
+  route = 'dashboard';
+  family = { schemaVersion: 1, timeZone: ZONE, members: [{ id: 'member-1', name: 'Alex' }, { id: 'member-2', name: 'Sam' }] };
+  familySha = '';
+  entries = new Map();
+  const day = today();
+  const add = (type, titles, options = {}) => {
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    const title = titles[language === 'es' ? 1 : 0];
+    const entry = { schemaVersion: 1, id, type, title, details: '', dueDate: null, dueTime: null, status: 'open',
+      priority: 'normal', assigneeIds: [], list: '', projectId: null, recurrence: null,
+      createdAt: now, updatedAt: now, completedAt: null, completedOccurrences: [], reminders: [], ...options };
+    if (type === 'reminder') {
+      entry.reminders.push({
+        id: crypto.randomUUID(), offsetMinutes: 60, notifyAt: occurrenceReminder({ offsetMinutes: 60 }, entry, entry.dueDate)
+      });
+    }
+    entries.set(id, { entry, sha: '' });
+    return id;
+  };
+  add('appointment', ['Coffee with the family', 'Café en familia'], { dueDate: addDays(day, 2), dueTime: '11:30' });
+  add('appointment', ['Bike tune-up', 'Ajuste de bicicletas'], { dueDate: addDays(day, 5), dueTime: '16:00' });
+  add('task', ['Return library books', 'Devolver los libros'], { dueDate: day, assigneeIds: ['member-1'] });
+  add('task', ['Book train tickets', 'Reservar boletos de tren'], { dueDate: addDays(day, 3), priority: 'high', assigneeIds: ['member-2'] });
+  add('reminder', ['Water the plants', 'Regar las plantas'], { dueDate: addDays(day, 1), dueTime: '18:00',
+    recurrence: { frequency: 'weekly', interval: 1, until: null } });
+  add('shopping', ['Avocados', 'Aguacates']);
+  add('shopping', ['Oats', 'Avena']);
+  const projectId = add('project', ['Balcony garden', 'Jardín del balcón']);
+  add('milestone', ['Choose the planters', 'Elegir las macetas'], { projectId, dueDate: addDays(day, 7) });
+  add('note', ['Weekend ideas', 'Ideas para el fin de semana'], { details: language === 'es'
+    ? 'Ir al mercado temprano y pasear por el parque.' : 'Go to the market early and take a walk in the park.' });
+  render();
+  main.focus({ preventScroll: true });
+}
+
+function lock() {
+  store?.close();
+  store = null;
+  family = null;
+  familySha = null;
+  entries.clear();
+  busy = false;
+  mode = 'locked';
+  route = 'dashboard';
+  calDate = today();
+  closeDialog();
+  announce('');
+  render();
+}
+
+async function sync(announceSuccess = true) {
+  if (busy || !store || dialog.open) return;
+  const active = store;
+  busy = true;
+  render();
+  try {
+    const snapshot = await active.load();
+    if (store !== active) return;
+    applySnapshot(snapshot);
+    if (announceSuccess) announce(t('synced'));
+  } catch (error) {
+    if (store === active) showError(error);
+  } finally {
+    if (store === active) {
+      busy = false;
+      render();
+      if (announceSuccess) document.querySelector('[data-action="sync"]')?.focus({ preventScroll: true });
+    }
+  }
+}
+
+async function toggle(id, date, source) {
+  const record = entries.get(id);
+  if (!record || busy) return;
+  const active = store;
+  busy = true;
+  source.disabled = true;
+  try {
+    const entry = toggleCompletion(record.entry, date);
+    const sha = active ? await active.saveEntry(entry, record.sha) : '';
+    if (active !== store || mode === 'locked') return;
+    entries.set(id, { entry, sha });
+    announce(t('saved'));
+  } catch (error) {
+    if (active === store) showError(error);
+  } finally {
+    if (active === store && mode !== 'locked') {
+      busy = false;
+      render();
+      document.querySelector('[data-action="toggle"][data-value="' + id + '"]')?.focus({ preventScroll: true });
+    }
+  }
+}
+
+document.addEventListener('click', async event => {
+  const target = event.target.closest('[data-action]');
+  if (!target) return;
+  const { action, value, date } = target.dataset;
+  switch (action) {
+    case 'route':
+      if (mode === 'locked' || !routes.includes(value)) return;
+      route = value;
+      render();
+      window.scrollTo(0, 0);
+      main.focus({ preventScroll: true });
+      break;
+    case 'theme':
+      theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      pref('theme', theme);
+      setTheme();
+      break;
+    case 'connect': connectDialog(); break;
+    case 'demo': demo(); break;
+    case 'lock': lock(); main.focus(); break;
+    case 'close': if (!busy) closeDialog(); break;
+    case 'new': editor({ type: value, date }); break;
+    case 'milestone': editor({ type: 'milestone', projectId: value }); break;
+    case 'edit': editor({ id: value }); break;
+    case 'ask-delete': deleteDialog(value); break;
+    case 'sync': await sync(); break;
+    case 'toggle': await toggle(value, date, target); break;
+    case 'calmode':
+      calMode = value;
+      render();
+      document.querySelector('[data-action="calmode"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    case 'shift':
+      calDate = calMode === 'month' ? addMonths(calDate, Number(value)) : addDays(calDate, 7 * Number(value));
+      render();
+      document.querySelector('[data-action="shift"][data-value="' + value + '"]')?.focus({ preventScroll: true });
+      break;
+    case 'day':
+      calDate = value;
+      render();
+      document.querySelector('[data-action="day"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    case 'filter':
+      filters[route] = value;
+      render();
+      document.querySelector('[data-action="filter"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    case 'install':
+      if (!installPrompt) announce(t('installHelp'));
+      else {
+        const prompt = installPrompt;
+        installPrompt = null;
+        renderFrame();
+        try { await prompt.prompt(); } catch { announce(t('installHelp')); }
+      }
+  }
+});
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.dataset.form) return;
+  event.preventDefault();
+  if (busy) return;
+  const { id, sha, form: kind } = form.dataset;
+  const submit = form.querySelector('[type="submit"]');
+  form.querySelector('.form-error').textContent = '';
+  busy = true;
+  submit.disabled = true;
+  const label = submit.textContent;
+  submit.textContent = t(kind === 'connect' ? 'connecting' : 'saving');
+  const active = store;
+  let success = false;
+  try {
+    if (kind === 'connect') {
+      await connect(form);
+      return;
+    }
+    if (kind === 'entry') {
+      const entry = buildEntry(form);
+      const saved = active ? await active.saveEntry(entry, sha) : '';
+      if (active !== store || mode === 'locked') return;
+      entries.set(entry.id, { entry, sha: saved });
+    }
+    if (kind === 'delete') {
+      if (active) await active.deleteEntry(id, sha);
+      if (active !== store || mode === 'locked') return;
+      entries.delete(id);
+    }
+    if (kind === 'settings') {
+      const data = new FormData(form);
+      const update = { ...family, members: family.members.map((member, index) =>
+        ({ ...member, name: String(data.get('member-' + index) || '').trim() })) };
+      const saved = active ? await active.saveFamily(update, familySha) : '';
+      if (active !== store || mode === 'locked') return;
+      family = update;
+      familySha = saved;
+    }
+    success = true;
+  } catch (error) {
+    if (form.isConnected) showError(error, form);
+  } finally {
+    busy = false;
+    if (kind === 'connect' && mode === 'private') {
+      render();
+    } else if (success) {
+      closeDialog();
+      render();
+      main.focus({ preventScroll: true });
+      announce(t(kind === 'delete' ? 'deleted' : 'saved'));
+    } else if (form.isConnected) {
+      submit.disabled = false;
+      submit.textContent = label;
+    }
+  }
+});
+
+document.addEventListener('change', event => {
+  if (event.target.id === 'language') {
+    language = event.target.value;
+    pref('language', language);
+    announce('');
+    render();
+  }
+  const form = event.target.form;
+  if (form?.dataset.form === 'entry') editorFields(form);
+});
+
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  if (!busy) closeDialog();
+});
+themeMedia.addEventListener('change', setTheme);
+for (const name of ['online', 'offline']) window.addEventListener(name, renderFrame);
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  renderFrame();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  renderFrame();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - syncedAt > 60000) void sync(false);
+});
+window.addEventListener('pagehide', () => {
+  if (mode !== 'locked' || store) lock();
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+render();
