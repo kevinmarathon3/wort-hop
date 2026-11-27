@@ -2,9 +2,9 @@
 
 ## Connect and verify access
 
-1. In ChatGPT **Settings → Plugins** (or **Apps** where shown), connect GitHub. In GitHub's installation settings select only the repositories required for this work, including `kevinmarathon3/family-hub-data`. Use the account with access to that repository. The Pages access token stays separate from the ChatGPT connection.
-2. In a regular **ChatGPT Work** chat, ask it to read `family.json` and list `entries/` on the private repository's default branch. A new planner has two member IDs and zero entries. Confirm it can enumerate the actual current files; a code-search sample is insufficient for checking deadlines.
-3. For interactive edits in Codex or another write-capable agent, give that agent the [schema and editing rules](SCHEMA.md). Use a connection authorized for **Contents: Read and write** on the private data repository. To verify, ask it to add a harmless entry to the planner, refresh Family Hub, then ask it to remove that same entry. Keep track of the ID for both operations.
+1. In ChatGPT, open the OpenAI GitHub plugin and select **Settings → GitHub → Configure on GitHub**. In the GitHub installation, select **Only select repositories** and include `kevinmarathon3/family-hub-data`. GitHub shows the permissions before authorization. The website's access token stays separate from the ChatGPT connection. [GitHub plugin](https://chatgpt.com/plugins/plugin_connector_1p_1a69035c238881919c4190932b2df699)
+2. Start a regular ChatGPT chat, select **@GitHub**, and ask it to read `family.json` and list `entries/` on the private repository's default branch. Confirm it can enumerate the actual current files. For deadline checks, it needs the full current list of entries.
+3. For interactive edits in ChatGPT, use the GitHub plugin's **Create file** and **Update file** tools when available in your chat. You can also use Codex with repository write access. Give the agent the [schema and editing rules](SCHEMA.md). For example, ask it to add a task called “Call the dentist” due Friday in Mexico City time, write the entry to `kevinmarathon3/family-hub-data`, and return the entry ID and commit link. Select **Refresh** in Family Hub to see the change.
 
 ## Schedule deadline and reminder checks
 
