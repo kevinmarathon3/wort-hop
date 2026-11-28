@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createPushService, parsePushDevice, pushEvents } from '../family-hub-server/push.mjs';
 import { createFamilyHubServer } from '../family-hub-server/server.mjs';
+import { activoAppointments, validateEntry } from '../dist/family-hub/model.mjs';
 
 const now = Date.parse('2026-11-28T15:15:00Z');
 const validDevice = {
@@ -40,6 +41,32 @@ test('push picks the due recurrence and new request update without including fam
   assert.deepEqual(pushEvents(rows({ ...appointment, reminders: [{ id: 'configured', offsetMinutes: 15 }] }), now), []);
   assert.equal(pushEvents(rows({ ...appointment, reminders: [{ id: 'configured', offsetMinutes: 15 }] }),
     Date.parse('2026-11-28T15:46:00Z'))[0].kind, 'reminder');
+});
+
+test('Activo alerts at booking time and exposes only confirmed passes as agenda appointments', () => {
+  const timestamp = '2026-11-27T16:00:00Z';
+  const request = validateEntry({
+    id: '88714074-ef3f-44c0-bec3-c11c19344c12', schemaVersion: 1, type: 'note', title: 'Activo test',
+    details: '', createdAt: timestamp, updatedAt: timestamp, dueDate: null, dueTime: null, priority: 'normal', status: 'open',
+    assigneeIds: ['person-1', 'person-2'], list: '', projectId: null, recurrence: null, completedAt: null,
+    completedOccurrences: [], reminders: [], activo: { visitDate: '2026-12-05', preferredTime: '10:00',
+      openDate: '2026-11-28', openTime: '09:05', confirmations: [] }
+  });
+  assert.deepEqual(activoAppointments(request), []);
+  assert.deepEqual(pushEvents(rows(request), now).map(event => event.kind), ['activo']);
+  const first = { memberId: 'person-1', date: '2026-12-05', time: '10:00', reference: '', confirmedAt: timestamp };
+  const partial = validateEntry({ ...request, status: 'in_progress', activo: { ...request.activo, confirmations: [first] } });
+  assert.deepEqual(activoAppointments(partial).map(entry => entry.assigneeIds), [['person-1']]);
+  assert.deepEqual(pushEvents(rows(partial), now).map(event => event.kind), ['activo']);
+  const both = validateEntry({ ...partial, status: 'done', completedAt: timestamp,
+    activo: { ...partial.activo, confirmations: [first, { ...first, memberId: 'person-2' }] } });
+  assert.deepEqual(activoAppointments(both).map(entry => entry.assigneeIds), [['person-1', 'person-2']]);
+  assert.deepEqual(pushEvents(rows(both), now), []);
+  assert.deepEqual(pushEvents(rows(both), Date.parse('2026-12-05T15:10:00Z')).map(event => event.kind), ['reminder']);
+  const split = { ...both, activo: { ...both.activo, confirmations: [first, { ...first, memberId: 'person-2', time: '10:20' }] } };
+  assert.deepEqual(activoAppointments(validateEntry(split)).map(entry => entry.dueTime), ['10:00', '10:20']);
+  assert.throws(() => validateEntry({ ...request, activo: { ...request.activo, openDate: '2026-12-06' } }), /invalidEntry/);
+  assert.throws(() => validateEntry({ ...partial, activo: { ...partial.activo, confirmations: [first, first] } }), /invalidEntry/);
 });
 
 test('push dispatch deduplicates deliveries, respects opt-out and requires scheduler authorization', async context => {

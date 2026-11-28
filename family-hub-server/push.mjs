@@ -3,7 +3,7 @@ import { Storage } from '@google-cloud/storage';
 import { OAuth2Client } from 'google-auth-library';
 import { sendNotification } from 'web-push';
 import { HubError } from '../dist/family-hub/github.mjs';
-import { addDays, isDone, occurrenceReminder, occurrencesBetween, today, wallTime } from '../dist/family-hub/model.mjs';
+import { activoAppointments, addDays, isDone, occurrenceReminder, occurrencesBetween, today, wallTime } from '../dist/family-hub/model.mjs';
 
 const WINDOW = 45 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -44,6 +44,13 @@ export function pushEvents(entries, now) {
     if (at > now - WINDOW && at <= now) events.push({ id, at, kind });
   };
   for (const { entry } of entries) {
+    const request = entry.activo;
+    if (!request || entry.status === 'done') continue;
+    const at = +wallTime(request.openDate, request.openTime);
+    if (now <= +wallTime(request.visitDate, request.preferredTime || '23:59')) add(entry.id + ':activo:' + at, at, 'activo');
+  }
+  const dated = entries.flatMap(({ entry }) => entry.activo ? activoAppointments(entry) : [entry]);
+  for (const entry of dated) {
     if (entry.chatgptRequest && ['done', 'in_progress'].includes(entry.status)) {
       add(entry.id + ':' + entry.updatedAt, Date.parse(entry.updatedAt), 'request');
     }

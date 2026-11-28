@@ -14,7 +14,13 @@ On iPhone, open the planner in Safari and choose **Share → Add to Home Screen*
 
 Open the installed Family Hub app, sign in and choose **Settings → Enable notifications**. Allow Family Hub notifications when your phone asks, then choose **Send test notification**. On iPhone, use the Home Screen app on iOS 16.4 or later. Each phone enables notifications separately. You can turn them off in Family Hub Settings or your device settings. [Web Push on iOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
-Family Hub checks every 15 minutes for reminders and updates to ChatGPT requests. Timed appointments send a reminder an hour before by default. If an appointment has its own reminder times, Family Hub uses those. Notifications use generic text and open the app for details.
+Family Hub checks every five minutes for reminders and updates to ChatGPT requests. Timed appointments send a reminder an hour before by default. If an appointment has its own reminder times, Family Hub uses those. Notifications use generic text and open the app for details.
+
+## Plan an Activo visit
+
+In **Activo → Add Activo date**, pick a visit, the two people and when to start checking for the passes. Times use Mexico City time. Enabled phones get a booking-window alert on the next five-minute notification check. Open the Activo booking page and review the price and availability before completing the booking. [Activo Chapultepec booking](https://activo.site.agendapro.com/mx)
+
+Use **Record confirmation** for each person and enter the actual date and time from the booking. The tab shows which passes are confirmed, and the shared calendar displays those confirmed visits. If both passes share a slot, the agenda shows one appointment with both names.
 
 ## Deployment and data access
 

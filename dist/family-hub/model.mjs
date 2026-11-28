@@ -207,5 +207,31 @@ export function validateEntry(entry, id = entry?.id) {
       (entry.status === 'open' ? request.response !== '' : !request.response.trim()))) {
     throw new TypeError('invalidEntry');
   }
+  const activo = entry.activo;
+  if (activo !== undefined && (!plainObject(activo) || request !== undefined || entry.type !== 'note' ||
+      entry.dueDate !== null || entry.assigneeIds.length !== 2 || !validDate(activo.visitDate) ||
+      (activo.preferredTime !== null && !validTime(activo.preferredTime)) || !validDate(activo.openDate) ||
+      !validTime(activo.openTime) || (activo.openDate + 'T' + activo.openTime >
+        activo.visitDate + 'T' + (activo.preferredTime || '23:59')) || !Array.isArray(activo.confirmations) ||
+      activo.confirmations.some(pass => !plainObject(pass) || !entry.assigneeIds.includes(pass.memberId) ||
+        !validDate(pass.date) || !validTime(pass.time) || !validStamp(pass.confirmedAt) || !string(pass.reference, 100)) ||
+      new Set(activo.confirmations.map(pass => pass.memberId)).size !== activo.confirmations.length ||
+      entry.status !== ['open', 'in_progress', 'done'][activo.confirmations.length])) {
+    throw new TypeError('invalidEntry');
+  }
   return entry;
+}
+
+export function activoAppointments(entry) {
+  if (!entry.activo) return [];
+  const { activo, ...base } = entry;
+  const slots = new Map();
+  for (const pass of activo.confirmations) {
+    const slot = pass.date + 'T' + pass.time;
+    if (!slots.has(slot)) slots.set(slot, {
+      ...base, type: 'appointment', dueDate: pass.date, dueTime: pass.time, assigneeIds: [], status: 'open', completedAt: null
+    });
+    slots.get(slot).assigneeIds.push(pass.memberId);
+  }
+  return [...slots.values()];
 }

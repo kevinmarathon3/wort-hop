@@ -63,4 +63,10 @@ Use a `note` with a nonempty `details` field and `chatgptRequest: { "response": 
 
 Responses have a 2,000-character limit. Preserve the original entry ID, title and request text when recording a result.
 
+## Activo visits
+
+An Activo request is an undated `note` with the `activo` object and exactly two distinct family member IDs in `assigneeIds`. Set `activo.visitDate` and optional `preferredTime` to the requested visit. `activo.openDate` and `openTime` specify when to start checking or book, in `America/Mexico_City`, on or before the requested visit. Initialize `confirmations` to `[]` and `status` to `open`.
+
+Add a confirmation only for the person whose pass was actually confirmed by AgendaPro or by the family. Each confirmation has `memberId`, actual visit `date`, actual visit `time`, optional `reference` as a string, and a UTC `confirmedAt` timestamp. Preserve the other person's confirmation on updates. The request is `in_progress` with one pass and `done` only after both, at which point set `completedAt`. Family Hub displays each confirmed pass on the calendar and joins two confirmations at the same time into one appointment for both people. Keep the entries in this single request file when updating from ChatGPT.
+
 [GitHub Contents API](https://docs.github.com/en/rest/repos/contents)

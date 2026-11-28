@@ -32,4 +32,8 @@ The existing Family Hub agenda task can process this queue and continue its remi
 >
 > If any repository request or validation fails, report that the check was incomplete. If there are no findings, use the scheduler's quiet result if supported. Put any findings in the scheduled task's private result and use its notifications, if enabled.
 
+## Activo booking windows and agenda
+
+Use the `activo` object documented in the [entry schema](SCHEMA.md#activo-visits). In scheduled agendas, use the actual date and time of each confirmed pass, even when the parent request's status is `done`. Group confirmations at the same date and time. For a future visit with a missing pass, report the booking link on the first check after the opening time and deduplicate by request ID and opening timestamp. Availability checks can prepare a booking for the user to review. Record a pass after AgendaPro confirms it or the family supplies its confirmed details. [Activo Chapultepec booking](https://activo.site.agendapro.com/mx)
+
 [ChatGPT scheduled tasks](https://learn.chatgpt.com/docs/automations) · [Connecting GitHub to ChatGPT](https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt)

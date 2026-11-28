@@ -8,7 +8,7 @@ flowchart LR
   Secrets["Google Secret Manager<br/>Password verifiers, session key<br/>and repository deploy key"]
   Data["Private GitHub repository<br/>family-hub-data JSON files"]
   Chat["ChatGPT scheduled task<br/>Authorized GitHub plugin"]
-  Timer["Cloud Scheduler<br/>15-minute notification check"]
+  Timer["Cloud Scheduler<br/>5-minute notification check"]
   Devices["Private Cloud Storage bucket<br/>Device subscriptions and delivery history"]
   Push["Web Push<br/>Opted-in devices"]
 
@@ -37,7 +37,7 @@ Cloud Run uses request-based billing, zero minimum instances and one maximum ins
 
 Either family member can use **Notes → Ask ChatGPT** to leave a planner request. The existing **Family Hub Agenda & Reminders** scheduled task reads the queue, makes the requested planner edits, and writes a short reply and the **Done** status together. **Needs input** shows a question that the family can answer by editing and requeuing the request. Change the task's hours, reminders and standing instructions in ChatGPT Scheduled.
 
-## Proposed integrations
+## Activo and Walmart
 
-- **Activo** can reuse the existing ChatGPT booking skill. A Family Hub request would supply the preferred class or appointment, date, time and acceptable alternatives. The skill would check availability and return any choice that needs review. A confirmed booking would become a Family Hub calendar entry, with a confirmation reference in the request reply. Use the request ID and provider confirmation to reconcile a retried run.
+- **Activo** holds the requested visit, booking window and a separate confirmation per person in one private record. The opening alert directs you to the booking tab. Both the web calendar and the agenda task use the confirmed times. A paid reservation is completed with the family's review in AgendaPro.
 - **Walmart** can start from the shared shopping list and items from favorites or a past order the family selects. After the user connects the Walmart account, a shopping workflow could match products, package sizes and quantities, flag substitutions, and prepare the cart. The family would review the cart, delivery slot and total before checking out. [Walmart México app](https://play.google.com/store/apps/details?hl=es_MX&id=com.walmart.mg)

@@ -1,7 +1,7 @@
 import {
   ZONE, TYPES, STATUSES, PRIORITIES, FREQUENCIES, DATED, today, utcDay, addDays, addMonths, monday,
   dateLabel, dateTimeLabel, wallTime, occurrencesBetween, nextPending, isDone, occurrenceReminder,
-  toggleCompletion, validateEntry
+  activoAppointments, toggleCompletion, validateEntry
 } from './model.mjs';
 import { FamilyHubStore } from './api.mjs';
 import { text } from './strings.mjs';
@@ -10,9 +10,11 @@ const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const dialog = $('#dialog');
 const themeMedia = matchMedia('(prefers-color-scheme: dark)');
-const routes = ['dashboard', 'calendar', 'tasks', 'shopping', 'projects', 'notes', 'settings'];
+const routes = ['dashboard', 'calendar', 'activo', 'tasks', 'shopping', 'projects', 'notes', 'settings'];
+const activoBookingUrl = 'https://activo.site.agendapro.com/mx';
 const checkedTypes = ['task', 'reminder', 'shopping', 'milestone', 'project'];
 const icons = {
+  activo: '<path d="M4 14h4l3-8 3 12 3-4h3"/>',
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2"/>',
   tasks: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 9 2 2 4-4m-6 9h8"/>',
@@ -48,6 +50,7 @@ let language = pref('language') || (navigator.language.startsWith('es') ? 'es' :
 if (!Object.hasOwn(text, language)) language = 'en';
 let theme = pref('theme');
 let route = 'dashboard';
+let requestedRoute = location.hash === '#activo' ? 'activo' : 'dashboard';
 let mode = 'locked';
 let store = null;
 let family = null;
@@ -121,12 +124,12 @@ function renderFrame() {
   setTheme();
 }
 
-function pageHead(heading, type, date) {
+function pageHead(heading, type, date, primary) {
   return '<div class="page-head"><div><p>' + escape(fullDate(today())) + '</p><h1>' +
     escape(t(heading)) + '</h1></div>' +
-    (type ? '<div class="actions">' + (mode === 'private' ? button('sync', '', {
+    (type || primary ? '<div class="actions">' + (mode === 'private' ? button('sync', '', {
       css: 'icon-button', glyph: 'refresh', aria: t('sync'), disabled: busy
-    }) : '') + button('new', t('newEntry'), { value: type, date, css: 'button primary', glyph: 'plus' }) + '</div>' : '') +
+    }) : '') + (primary || button('new', t('newEntry'), { value: type, date, css: 'button primary', glyph: 'plus' })) + '</div>' : '') +
     '</div>';
 }
 
@@ -187,7 +190,7 @@ function panel(title, glyph, color, items, fallback, href) {
 }
 
 function calendarEntries(from, through) {
-  return getEntries()
+  return getEntries().flatMap(entry => entry.activo ? activoAppointments(entry) : [entry])
     .flatMap(entry => occurrencesBetween(entry, from, through).map(date => ({ entry, date }))).sort(compareDated);
 }
 
@@ -208,7 +211,7 @@ function dashboard() {
   const upcoming = calendarEntries(day, horizon)
     .filter(item => item.entry.type === 'appointment' && !isDone(item.entry, item.date));
   if (upcoming.length < 4) {
-    for (const entry of all.filter(item => item.type === 'appointment')) {
+    for (const entry of all.flatMap(item => item.activo ? activoAppointments(item) : [item]).filter(item => item.type === 'appointment')) {
       const date = nextPending(entry, addDays(horizon, 1), '9999-12-31');
       if (date) upcoming.push({ entry, date });
     }
@@ -333,7 +336,7 @@ function noteCard(entry) {
 }
 
 function notes() {
-  const all = getEntries().filter(entry => entry.type === 'note').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const all = getEntries().filter(entry => entry.type === 'note' && !entry.activo).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const notes = all.filter(entry => !entry.chatgptRequest);
   const requests = all.filter(entry => entry.chatgptRequest);
   return pageHead('notes', 'note') + '<div class="stack"><section class="panel"><div class="panel-head"><h2>' +
@@ -342,6 +345,36 @@ function notes() {
     (requests.length ? '<div class="notes-grid">' + requests.map(noteCard).join('') + '</div>' : '') +
     '<div class="notes-grid">' + (notes.length ? notes.map(noteCard).join('') :
       '<section class="panel"><p class="empty">' + escape(t('noNotes')) + '</p></section>') + '</div></div>';
+}
+
+function activo() {
+  const requests = getEntries().filter(entry => entry.activo).sort((a, b) =>
+    a.activo.visitDate.localeCompare(b.activo.visitDate));
+  const add = button('activo-request', t('addActivo'), { glyph: 'plus', css: 'button primary' });
+  return pageHead('activoTitle', null, null, add) + '<div class="stack"><p class="help">' + escape(t('activoHelp')) + '</p>' +
+    (requests.length ? requests.map(activoCard).join('') : '<section class="panel"><p class="empty">' +
+      escape(t('noActivoDates')) + '</p></section>') + '</div>';
+}
+
+function activoCard(entry) {
+  const { visitDate, preferredTime, openDate, openTime, confirmations } = entry.activo;
+  const past = Date.now() > +wallTime(visitDate, preferredTime || '23:59');
+  const ready = !past && Date.now() >= +wallTime(openDate, openTime);
+  const label = confirmations.length === 2 ? 'activoBothConfirmed' : confirmations.length ? 'activoPartial' :
+    past ? 'activoPast' : ready ? 'activoReady' : 'queued';
+  const actions = (ready && confirmations.length < 2 ? '<a class="button primary" href="' + activoBookingUrl +
+    '" target="_blank" rel="noopener noreferrer">' + escape(t('openActivo')) + '</a>' : '') +
+    (!confirmations.length ? button('activo-request', t('editDates'), { value: entry.id }) : '');
+  return '<article class="panel stack"><div class="panel-head"><h2>' +
+    escape(dateTimeLabel(visitDate, preferredTime, locale())) + '</h2><span class="pill ' + entry.status + '">' +
+    escape(t(label)) + '</span></div><p class="help">' + escape(t('bookingOpens')) + ' · ' +
+    escape(dateTimeLabel(openDate, openTime, locale())) + '</p><ul class="entry-list">' + entry.assigneeIds.map(id => {
+      const pass = confirmations.find(item => item.memberId === id);
+      return '<li class="entry-row"><div class="entry-main"><strong>' + escape(memberName(id)) + '</strong><span class="row-meta">' +
+        '<span>' + escape(pass ? dateTimeLabel(pass.date, pass.time, locale()) : t('awaitingConfirmation')) + '</span>' +
+        (pass?.reference ? '<span>' + escape(pass.reference) + '</span>' : '') + '</span></div>' +
+        button('activo-confirm', t(pass ? 'editConfirmation' : 'recordConfirmation'), { value: entry.id, date: id }) + '</li>';
+    }).join('') + '</ul>' + (actions ? '<div class="actions">' + actions + '</div>' : '') + '</article>';
 }
 
 function settings() {
@@ -440,7 +473,7 @@ function render() {
   renderFrame();
   if (mode === 'locked') main.innerHTML = landing();
   else main.innerHTML = ({
-    dashboard, calendar, tasks: () => groupedList('tasks'), shopping: () => groupedList('shopping'), projects, notes, settings
+    dashboard, calendar, activo, tasks: () => groupedList('tasks'), shopping: () => groupedList('shopping'), projects, notes, settings
   })[route]();
 }
 
@@ -544,11 +577,82 @@ function buildChatgptNote(form) {
   });
 }
 
+function activoRequest(id) {
+  if (busy) return;
+  const record = entries.get(id);
+  const entry = record?.entry;
+  const request = entry?.activo;
+  if (id && (!request || request.confirmations.length)) return;
+  const assigned = entry?.assigneeIds ?? family.members.slice(0, 2).map(member => member.id);
+  openDialog(id ? 'editDates' : 'addActivo', 'activoHelp',
+    '<form class="form" data-form="activo-request" data-id="' + escape(id) + '" data-sha="' + escape(record?.sha) + '">' +
+    '<div class="fields">' + field(t('visitDate'), input('visitDate', request?.visitDate, 'date', ' required autofocus')) +
+    field(t('preferredTime'), input('preferredTime', request?.preferredTime, 'time')) +
+    field(t('bookingOpenDate'), input('openDate', request?.openDate, 'date', ' required')) +
+    field(t('bookingOpenTime'), input('openTime', request?.openTime, 'time', ' required')) + '</div>' +
+    '<fieldset><legend>' + escape(t('activoPeople')) + '</legend>' + family.members.map(member =>
+      '<label><input type="checkbox" name="assignees" value="' + escape(member.id) + '"' +
+      (assigned.includes(member.id) ? ' checked' : '') + '>' + escape(memberName(member.id)) + '</label>').join('') + '</fieldset>' +
+    formError + actions('save', entry ? button('ask-delete', t('delete'), { value: entry.id, css: 'button danger' }) : '') + '</form>');
+}
+
+function activoConfirm(id, memberId) {
+  if (busy) return;
+  const record = entries.get(id);
+  const entry = record?.entry;
+  if (!entry?.activo || !entry.assigneeIds.includes(memberId)) return;
+  const pass = entry.activo.confirmations.find(item => item.memberId === memberId);
+  openDialog(pass ? 'editConfirmation' : 'recordConfirmation', 'confirmationHelp',
+    '<form class="form" data-form="activo-confirm" data-id="' + escape(id) + '" data-sha="' + escape(record.sha) +
+    '" data-member="' + escape(memberId) + '"><p class="help">' + escape(t('confirmationHelp')) + '</p>' +
+    '<p><strong>' + escape(memberName(memberId)) + '</strong></p><div class="fields">' +
+    field(t('visitDate'), input('date', pass?.date ?? entry.activo.visitDate, 'date', ' required autofocus')) +
+    field(t('time'), input('time', pass?.time ?? entry.activo.preferredTime, 'time', ' required')) + '</div>' +
+    field(t('bookingReference'), input('reference', pass?.reference, 'text', ' maxlength="100"')) + formError + actions('save') + '</form>');
+}
+
+function buildActivo(form, confirm) {
+  const previous = entries.get(form.dataset.id)?.entry;
+  const data = new FormData(form);
+  const get = name => String(data.get(name) ?? '').trim();
+  const now = new Date().toISOString();
+  if (confirm) {
+    const memberId = form.dataset.member;
+    const existing = previous.activo.confirmations.find(pass => pass.memberId === memberId);
+    const confirmations = previous.activo.confirmations.filter(pass => pass.memberId !== memberId);
+    confirmations.push({ memberId, date: get('date'), time: get('time'), reference: get('reference'),
+      confirmedAt: existing?.confirmedAt ?? now });
+    const done = confirmations.length === previous.assigneeIds.length;
+    return validateEntry({ ...previous, updatedAt: now, status: done ? 'done' : 'in_progress',
+      completedAt: done ? previous.completedAt ?? now : null, activo: { ...previous.activo, confirmations } });
+  }
+  const assigneeIds = data.getAll('assignees');
+  if (assigneeIds.length !== 2) throw new Error('activoTwoPeople');
+  const visitDate = get('visitDate');
+  const preferredTime = get('preferredTime') || null;
+  const openDate = get('openDate');
+  const openTime = get('openTime');
+  if (openDate + 'T' + openTime > visitDate + 'T' + (preferredTime || '23:59')) throw new Error('activoOpenBeforeVisit');
+  return validateEntry({
+    ...previous, schemaVersion: 1, id: previous?.id || (form.dataset.draftId ||= crypto.randomUUID()),
+    type: 'note', title: 'Activo · Regadera Daypass', details: '', createdAt: previous?.createdAt || now, updatedAt: now,
+    dueDate: null, dueTime: null, assigneeIds, priority: 'normal', status: 'open', list: '', projectId: null,
+    recurrence: null, completedAt: null, completedOccurrences: [], reminders: [],
+    activo: { visitDate, preferredTime, openDate, openTime, confirmations: [] }
+  });
+}
+
 function editor({ id, type = 'task', date = '', projectId = '' } = {}) {
   if (busy) return;
   const record = entries.get(id);
   const entry = record?.entry;
   if (entry?.chatgptRequest) return chatgptNote(id);
+  if (entry?.activo) {
+    route = 'activo';
+    render();
+    main.focus({ preventScroll: true });
+    return;
+  }
   const kind = entry?.type || type;
   const assignees = entry?.assigneeIds || [];
   const recurrence = entry?.recurrence;
@@ -669,7 +773,8 @@ async function connect(form) {
     if (store !== connecting || !form.isConnected) return;
     applySnapshot(snapshot);
     mode = 'private';
-    route = 'dashboard';
+    route = requestedRoute;
+    requestedRoute = 'dashboard';
     closeDialog();
     render();
     main.focus({ preventScroll: true });
@@ -802,6 +907,8 @@ document.addEventListener('click', async event => {
     case 'close': if (!busy) closeDialog(); break;
     case 'new': editor({ type: value, date }); break;
     case 'chatgpt-note': chatgptNote(value); break;
+    case 'activo-request': activoRequest(value); break;
+    case 'activo-confirm': activoConfirm(value, date); break;
     case 'milestone': editor({ type: 'milestone', projectId: value }); break;
     case 'edit': editor({ id: value }); break;
     case 'ask-delete': deleteDialog(value); break;
@@ -860,8 +967,9 @@ document.addEventListener('submit', async event => {
       await connect(form);
       return;
     }
-    if (kind === 'entry' || kind === 'chatgpt-note') {
-      const entry = kind === 'entry' ? buildEntry(form) : buildChatgptNote(form);
+    if (['entry', 'chatgpt-note', 'activo-request', 'activo-confirm'].includes(kind)) {
+      const entry = kind === 'entry' ? buildEntry(form) : kind === 'chatgpt-note' ? buildChatgptNote(form) :
+        buildActivo(form, kind === 'activo-confirm');
       const saved = active ? await active.saveEntry(entry, sha) : '';
       if (active !== store || mode === 'locked') return;
       entries.set(entry.id, { entry, sha: saved });
@@ -931,5 +1039,16 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
   if (mode !== 'locked' || store) lock();
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.route !== 'activo') return;
+    if (mode === 'locked') requestedRoute = 'activo';
+    else {
+      route = 'activo';
+      render();
+      void sync(false);
+    }
+  });
+}
 render();
