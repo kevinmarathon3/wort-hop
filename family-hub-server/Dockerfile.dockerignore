@@ -1,0 +1,10 @@
+**
+!family-hub-server
+!family-hub-server/auth.mjs
+!family-hub-server/git-store.mjs
+!family-hub-server/server.mjs
+!family-hub-server/known_hosts
+!dist
+!dist/family-hub
+!dist/family-hub/github.mjs
+!dist/family-hub/model.mjs

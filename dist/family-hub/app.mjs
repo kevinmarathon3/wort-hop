@@ -3,7 +3,7 @@ import {
   dateLabel, dateTimeLabel, wallTime, occurrencesBetween, nextPending, isDone, occurrenceReminder,
   toggleCompletion, validateEntry
 } from './model.mjs';
-import { GitHubStore, DEFAULT_REPO } from './github.mjs';
+import { FamilyHubStore } from './api.mjs';
 import { text } from './strings.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -358,6 +358,11 @@ function announce(message, error = false) {
 
 function showError(error, form) {
   const key = error.code || error.message;
+  if (key === 'unauthorized' && mode === 'private') {
+    lock();
+    announce(t(key), true);
+    return;
+  }
   const message = text.en[key] ? t(key) : t('githubError');
   const output = form?.querySelector('.form-error');
   if (output) output.textContent = message;
@@ -406,9 +411,9 @@ function closeDialog() {
 }
 
 function connectDialog() {
-  openDialog('connect', 'accessInfo', '<form class="form" data-form="connect" autocomplete="off">' +
-    field(t('repo'), input('repo', DEFAULT_REPO, 'text', ' required spellcheck="false" autocapitalize="none"')) +
-    field(t('token'), input('token', '', 'password', ' required autofocus autocomplete="off" spellcheck="false"'), t('tokenHelp')) +
+  openDialog('connect', 'accessInfo', '<form class="form" data-form="connect">' +
+    field(t('username'), input('username', '', 'text', ' required autofocus maxlength="32" autocomplete="username" spellcheck="false" autocapitalize="none"')) +
+    field(t('password'), input('password', '', 'password', ' required maxlength="256" autocomplete="current-password"')) +
     '<a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) + '</a>' +
     formError + actions('connect') + '</form>');
 }
@@ -525,12 +530,14 @@ function applySnapshot(snapshot) {
 
 async function connect(form) {
   const data = new FormData(form);
-  const tokenInput = form.elements.token;
-  const token = String(data.get('token')).trim();
-  tokenInput.value = '';
-  const connecting = new GitHubStore(String(data.get('repo')).trim(), token);
+  const passwordInput = form.elements.password;
+  const username = String(data.get('username')).trim();
+  const password = String(data.get('password'));
+  passwordInput.value = '';
+  const connecting = new FamilyHubStore();
   store = connecting;
   try {
+    await connecting.signIn(username, password);
     const snapshot = await connecting.load();
     if (store !== connecting || !form.isConnected) return;
     applySnapshot(snapshot);

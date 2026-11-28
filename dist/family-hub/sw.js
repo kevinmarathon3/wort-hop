@@ -1,8 +1,8 @@
 const SCOPE = self.registration.scope;
 const PREFIX = 'family-hub-shell:' + SCOPE;
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const SHELL = [
-  './', './index.html', './app.css', './app.mjs', './model.mjs', './github.mjs', './strings.mjs',
+  './', './index.html', './app.css', './app.mjs', './model.mjs', './api.mjs', './github.mjs', './strings.mjs',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/maskable-512.png', './icons/apple-touch.png'
 ];
