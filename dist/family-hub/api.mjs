@@ -1,6 +1,6 @@
 import { HubError } from './github.mjs';
 
-const API_ORIGIN = 'http://127.0.0.1:8789';
+const API_ORIGIN = 'https://family-hub-api-153145247348.us-central1.run.app';
 
 export class FamilyHubStore {
   #session = '';
