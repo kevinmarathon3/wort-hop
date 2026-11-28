@@ -201,5 +201,11 @@ export function validateEntry(entry, id = entry?.id) {
     throw new TypeError('invalidEntry');
   }
   if (entry.dueDate && entry.dueTime) wallTime(entry.dueDate, entry.dueTime);
+  const request = entry.chatgptRequest;
+  if (request !== undefined && (!plainObject(request) || entry.type !== 'note' || entry.dueDate !== null ||
+      !entry.details.trim() || !string(request.response, 2000) ||
+      (entry.status === 'open' ? request.response !== '' : !request.response.trim()))) {
+    throw new TypeError('invalidEntry');
+  }
   return entry;
 }

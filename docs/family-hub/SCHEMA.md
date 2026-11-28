@@ -53,4 +53,14 @@ The data repository's default branch is the source of truth. Use UTF-8 JSON with
 2. For an update or deletion through GitHub's Contents API, send the file's current blob `sha`. Omit `sha` when creating a new file. For a rejected write, re-read the entry and reconcile changes before retrying. Use a generic commit message with the ID and keep personal details in the entry body.
 3. Validate the schema and the cross-field rules above before writing. The browser reads a single Git snapshot during refresh and supports up to 2,000 entry files and 180,000 UTF-8 bytes per JSON file. If an entry is unreadable, correct it in GitHub and refresh the planner.
 
+## ChatGPT requests
+
+Use a `note` with a nonempty `details` field and `chatgptRequest: { "response": "" }` to queue a request. Leave dates, the project and recurrence `null`, set `status` to `open`, and set `completedAt` to `null`. Keep ordinary notes free of the `chatgptRequest` field.
+
+- `open` means **Queued**. Editing and sending the request again sets this status and clears its previous response.
+- `in_progress` means **Needs input**. Put the specific question or blocker in `chatgptRequest.response` and leave `completedAt` as `null`. The next run waits until a family member sends it again.
+- `done` means the requested work was saved. Put a short summary in `chatgptRequest.response` and set `completedAt` and `updatedAt` to the UTC completion timestamp. Save the planner edits and completion together in one Git commit whenever the connected tools support it.
+
+Responses have a 2,000-character limit. Preserve the original entry ID, title and request text when recording a result.
+
 [GitHub Contents API](https://docs.github.com/en/rest/repos/contents)

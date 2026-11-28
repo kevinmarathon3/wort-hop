@@ -47,6 +47,11 @@
         "properties": { "date": { "$ref": "#/$defs/date" }, "completedAt": { "$ref": "#/$defs/stamp" } }
       }
     },
+    "chatgptRequest": {
+      "type": "object",
+      "required": ["response"],
+      "properties": { "response": { "type": "string", "maxLength": 2000 } }
+    },
     "reminders": {
       "type": "array", "maxItems": 8,
       "items": {
@@ -60,6 +65,17 @@
     }
   },
   "allOf": [
+    {
+      "if": { "required": ["chatgptRequest"] },
+      "then": {
+        "properties": {
+          "type": { "const": "note" }, "details": { "pattern": "\\S" }, "dueDate": { "type": "null" }
+        },
+        "if": { "properties": { "status": { "const": "open" } } },
+        "then": { "properties": { "chatgptRequest": { "properties": { "response": { "const": "" } } } } },
+        "else": { "properties": { "chatgptRequest": { "properties": { "response": { "pattern": "\\S" } } } } }
+      }
+    },
     {
       "if": { "properties": { "type": { "enum": ["appointment", "reminder", "milestone"] } } },
       "then": { "properties": { "dueDate": { "$ref": "#/$defs/date" } } }

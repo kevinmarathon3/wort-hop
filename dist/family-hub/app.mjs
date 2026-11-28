@@ -315,13 +315,31 @@ function projects() {
     '</div>';
 }
 
+function noteCard(entry) {
+  const request = entry.chatgptRequest;
+  const edit = !request ? button('edit', t('editor'), { value: entry.id, css: 'text-button' }) :
+    entry.status === 'done' ? button('ask-delete', t('delete'), { value: entry.id, css: 'text-button' }) :
+      button('chatgpt-note', t('editRequest'), { value: entry.id, css: 'text-button' });
+  return '<article class="panel"><div class="panel-head"><div>' + tile('notes', 'note') +
+    '<h2>' + escape(entry.title) + '</h2></div>' + edit + '</div>' +
+    (request ? '<span class="pill ' + entry.status + '">' + escape(t({
+      open: 'queued', in_progress: 'needsInput', done: 'done'
+    }[entry.status])) + '</span>' : '') +
+    '<p class="note-content">' + escape(entry.details) + '</p>' +
+    (request?.response ? '<p class="note-content"><strong>ChatGPT</strong><br>' + escape(request.response) + '</p>' : '') +
+    '<p class="help">' + escape(timeStamp(entry.updatedAt)) + '</p></article>';
+}
+
 function notes() {
   const all = getEntries().filter(entry => entry.type === 'note').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return pageHead('notes', 'note') + '<div class="notes-grid">' + (all.length ? all.map(entry =>
-    '<article class="panel"><div class="panel-head"><div>' + tile('notes', 'note') +
-      '<h2>' + escape(entry.title) + '</h2></div>' + button('edit', t('editor'), { value: entry.id, css: 'text-button' }) + '</div>' +
-      '<p class="note-content">' + escape(entry.details) + '</p><p class="help">' + escape(timeStamp(entry.updatedAt)) +
-      '</p></article>').join('') : '<section class="panel"><p class="empty">' + escape(t('noEntries')) + '</p></section>') + '</div>';
+  const notes = all.filter(entry => !entry.chatgptRequest);
+  const requests = all.filter(entry => entry.chatgptRequest);
+  return pageHead('notes', 'note') + '<div class="stack"><section class="panel"><div class="panel-head"><h2>' +
+    escape(t('chatgptRequests')) + '</h2>' + button('chatgpt-note', t('askChatgpt'), { glyph: 'plus' }) + '</div><p class="help">' +
+    escape(t('chatgptRequestHelp')) + '</p></section>' +
+    (requests.length ? '<div class="notes-grid">' + requests.map(noteCard).join('') + '</div>' : '') +
+    '<div class="notes-grid">' + (notes.length ? notes.map(noteCard).join('') :
+      '<section class="panel"><p class="empty">' + escape(t('noNotes')) + '</p></section>') + '</div></div>';
 }
 
 function settings() {
@@ -415,10 +433,41 @@ function connectDialog() {
     formError + actions('connect') + '</form>');
 }
 
+function chatgptNote(id) {
+  if (busy || (id && !entries.get(id)?.entry.chatgptRequest)) return;
+  const record = entries.get(id);
+  const entry = record?.entry;
+  if (entry?.status === 'done') return;
+  openDialog(id ? 'editRequest' : 'askChatgpt', 'chatgptRequestHelp',
+    '<form class="form" data-form="chatgpt-note" data-id="' + escape(id) + '" data-sha="' + escape(record?.sha) + '">' +
+    field(t('title'), input('title', entry?.title, 'text', ' required autofocus maxlength="120"')) +
+    field(t('request'), '<textarea name="details" required maxlength="8000" rows="5">' + escape(entry?.details) +
+      '</textarea>', t('chatgptRequestHelp')) + formError + actions('queueRequest',
+      id ? button('ask-delete', t('delete'), { value: id, css: 'button danger' }) : '') + '</form>');
+}
+
+function buildChatgptNote(form) {
+  const previous = entries.get(form.dataset.id)?.entry;
+  const data = new FormData(form);
+  const title = String(data.get('title')).trim();
+  const details = String(data.get('details')).trim();
+  if (!title) throw new Error('emptyTitle');
+  if (!details) throw new Error('emptyRequest');
+  const now = new Date().toISOString();
+  return validateEntry({
+    ...previous,
+    schemaVersion: 1, id: previous?.id || (form.dataset.draftId ||= crypto.randomUUID()), type: 'note',
+    title, details, createdAt: previous?.createdAt || now, updatedAt: now, dueDate: null, dueTime: null,
+    assigneeIds: [], priority: 'normal', status: 'open', list: '', projectId: null, recurrence: null,
+    completedAt: null, completedOccurrences: [], reminders: [], chatgptRequest: { response: '' }
+  });
+}
+
 function editor({ id, type = 'task', date = '', projectId = '' } = {}) {
   if (busy) return;
   const record = entries.get(id);
   const entry = record?.entry;
+  if (entry?.chatgptRequest) return chatgptNote(id);
   const kind = entry?.type || type;
   const assignees = entry?.assigneeIds || [];
   const recurrence = entry?.recurrence;
@@ -669,6 +718,7 @@ document.addEventListener('click', async event => {
     case 'lock': lock(); main.focus(); break;
     case 'close': if (!busy) closeDialog(); break;
     case 'new': editor({ type: value, date }); break;
+    case 'chatgpt-note': chatgptNote(value); break;
     case 'milestone': editor({ type: 'milestone', projectId: value }); break;
     case 'edit': editor({ id: value }); break;
     case 'ask-delete': deleteDialog(value); break;
@@ -724,8 +774,8 @@ document.addEventListener('submit', async event => {
       await connect(form);
       return;
     }
-    if (kind === 'entry') {
-      const entry = buildEntry(form);
+    if (kind === 'entry' || kind === 'chatgpt-note') {
+      const entry = kind === 'entry' ? buildEntry(form) : buildChatgptNote(form);
       const saved = active ? await active.saveEntry(entry, sha) : '';
       if (active !== store || mode === 'locked') return;
       entries.set(entry.id, { entry, sha: saved });
@@ -755,7 +805,7 @@ document.addEventListener('submit', async event => {
       closeDialog();
       render();
       main.focus({ preventScroll: true });
-      announce(t(kind === 'delete' ? 'deleted' : 'saved'));
+      announce(t({ delete: 'deleted', 'chatgpt-note': 'requestQueued' }[kind] || 'saved'));
     } else if (form.isConnected) {
       submit.disabled = false;
       submit.textContent = label;
