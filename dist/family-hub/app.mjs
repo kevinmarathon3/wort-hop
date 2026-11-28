@@ -9,7 +9,6 @@ import { text } from './strings.mjs';
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const dialog = $('#dialog');
-const guide = 'https://github.com/kevinmarathon3/wort-hop/tree/main/docs/family-hub';
 const themeMedia = matchMedia('(prefers-color-scheme: dark)');
 const routes = ['dashboard', 'calendar', 'tasks', 'shopping', 'projects', 'notes', 'settings'];
 const checkedTypes = ['task', 'reminder', 'shopping', 'milestone', 'project'];
@@ -137,7 +136,7 @@ function landing() {
     '</div></section><section class="panel intro-side"><h2>' + escape(t('access')) + '</h2><p class="muted">' +
     escape(t('accessInfo')) + '</p><p class="intro-detail">' + icon('lock') + escape(t('inPrivate')) +
     '</p><p class="intro-detail">' + icon('clock') + escape(t('sessionOnly')) +
-    '</p><a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) + '</a></section></div>';
+    '</p></section></div>';
 }
 
 const getEntries = () => [...entries.values()].map(row => row.entry);
@@ -335,8 +334,7 @@ function settings() {
     escape(t('access')) + '</h2><p class="help">' + escape(t('refreshHelp')) + '</p><div class="actions">' +
     (mode === 'private' ? button('sync', t('sync'), { glyph: 'refresh', disabled: busy }) : '') +
     (!installPrompt ? button('install', t('install'), { glyph: 'download' }) : '') +
-    '<a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) +
-    '</a></div></section></div>';
+    '</div></section></div>';
 }
 
 function render() {
@@ -414,7 +412,6 @@ function connectDialog() {
   openDialog('connect', 'accessInfo', '<form class="form" data-form="connect">' +
     field(t('username'), input('username', '', 'text', ' required autofocus maxlength="32" autocomplete="username" spellcheck="false" autocapitalize="none"')) +
     field(t('password'), input('password', '', 'password', ' required maxlength="256" autocomplete="current-password"')) +
-    '<a href="' + guide + '" target="_blank" rel="noopener noreferrer">' + escape(t('accessGuide')) + '</a>' +
     formError + actions('connect') + '</form>');
 }
 

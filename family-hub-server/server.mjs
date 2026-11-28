@@ -44,17 +44,21 @@ export function createFamilyHubServer({ origin, auth, storage }) {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Vary', 'Origin');
-    if (request.method === 'GET' && request.url === '/healthz') return send(response, 200, { ready: true });
-    if (request.headers.origin !== origin) return send(response, 403, { error: 'accessDenied' });
-    response.setHeader('Access-Control-Allow-Origin', origin);
-    if (request.method === 'OPTIONS' && request.url.startsWith('/v1/')) {
+    const { method, url, headers } = request;
+    if (method === 'GET' && ['/healthz', '/v1/healthz'].includes(url)) {
+      return send(response, 200, { ready: true });
+    }
+    const allowedOrigin = headers.origin === origin;
+    const sameOriginClient = headers.origin === undefined && headers['x-family-hub-client'] === 'web';
+    if (!allowedOrigin && !sameOriginClient) return send(response, 403, { error: 'accessDenied' });
+    if (allowedOrigin) response.setHeader('Access-Control-Allow-Origin', origin);
+    if (allowedOrigin && method === 'OPTIONS' && url.startsWith('/v1/')) {
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-      response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Family-Hub-Client');
       response.setHeader('Access-Control-Max-Age', '300');
       return send(response, 204);
     }
 
-    const { method, url, headers } = request;
     try {
       if (method === 'POST' && url === '/v1/session') {
         const { username, password } = await body(request, 4096);
@@ -67,7 +71,16 @@ export function createFamilyHubServer({ origin, auth, storage }) {
         auth.logout(headers.authorization);
         return send(response, 204);
       }
-      if (method === 'GET' && url === '/v1/planner') return send(response, 200, await storage.load());
+      if (method === 'GET' && url === '/v1/planner') {
+        try {
+          return send(response, 200, await storage.load());
+        } catch (error) {
+          if (error instanceof HubError && error.code === 'githubError') {
+            return send(response, 503, { error: 'plannerUnavailable' });
+          }
+          throw error;
+        }
+      }
       if (method === 'PUT' && url === '/v1/settings') {
         const { family, sha } = await body(request, BODY_LIMIT);
         return send(response, 200, { sha: await storage.saveFamily(family, sha) });

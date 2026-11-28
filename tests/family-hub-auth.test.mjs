@@ -65,7 +65,7 @@ test('the two-account API enforces sessions and preserves concurrent GitHub data
   await exec('git', ['-C', seed, 'push', '--quiet', remote, 'main']);
   const store = await createGitStore({ remote });
   const other = await createGitStore({ remote });
-  const origin = 'https://kevinmarathon3.github.io';
+  const origin = 'https://family-hub-bb.web.app';
   const auth = createAuth(await buildLoginConfig(members, password));
   const server = createFamilyHubServer({ origin, auth, storage: store });
   context.after(async () => {
@@ -75,15 +75,19 @@ test('the two-account API enforces sessions and preserves concurrent GitHub data
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
-  const api = (path, { method = 'GET', token, value, from = origin } = {}) =>
+  const api = (path, { method = 'GET', token, value, from = origin, frontend = false } = {}) =>
     fetch(base + '/v1/' + path, {
-      method, headers: { Origin: from, ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      method, headers: { ...(from ? { Origin: from } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(frontend ? { 'X-Family-Hub-Client': 'web' } : {}),
         ...(value ? { 'Content-Type': 'application/json' } : {}) },
       body: value ? JSON.stringify(value) : undefined
     });
 
-  assert.equal((await api('planner', { from: 'https://other.invalid' })).status, 403);
+  assert.equal((await api('planner', { from: 'https://other.invalid', frontend: true })).status, 403);
   assert.equal((await api('planner')).status, 401);
+  assert.equal((await api('planner', { from: null })).status, 403);
+  assert.equal((await api('planner', { from: null, frontend: true })).status, 401);
+  assert.deepEqual(await (await api('healthz', { from: null })).json(), { ready: true });
   const preflight = await api('planner', { method: 'OPTIONS' });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
@@ -92,7 +96,7 @@ test('the two-account API enforces sessions and preserves concurrent GitHub data
   const login = await api('session', { method: 'POST', value: { username: members[1], password } });
   assert.equal(login.status, 200);
   const { token } = await login.json();
-  const read = await api('planner', { token });
+  const read = await api('planner', { token, from: null, frontend: true });
   assert.equal(read.headers.get('cache-control'), 'no-store');
   const snapshot = await read.json();
   assert.deepEqual(snapshot.family, family);

@@ -1,6 +1,6 @@
 # Family Hub
 
-Open [Family Hub](https://kevinmarathon3.github.io/wort-hop/family-hub/) to use the planner. The Pages site serves the app and the fictional demo. Family records live in the separate [private data repository](https://github.com/kevinmarathon3/family-hub-data).
+Open [Family Hub](https://family-hub-bb.web.app/) to use the planner. Firebase Hosting serves the app and the fictional demo. Family records live in the separate [private data repository](https://github.com/kevinmarathon3/family-hub-data).
 
 ## Sign in on both phones
 
@@ -10,15 +10,13 @@ The website uses an authenticated Cloud Run API. The browser sends the login ove
 
 On iPhone, open the planner in Safari and choose **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app** or **Add to Home screen**. Open the installed app and connect there. English and Spanish and light and dark themes are available from the top bar.
 
-## GitHub configuration
+## Deployment and data access
 
-The existing wort-hop Pages workflow publishes `dist/` from `main`. Family Hub lives at `dist/family-hub/`. Leave **wort-hop → Settings → Pages** on **GitHub Actions**. If the site is disabled in the future, restore that source and run the existing **Publish Wort Hop** workflow. The public repository is eligible for Pages on GitHub Free.
+The Family Hub web app lives at `dist/family-hub/` in the source repository. To publish it to its dedicated Firebase Hosting site, run `firebase deploy --project monday-webhook-dcd8d --only hosting --config firebase.family-hub.json` from the repository root. The config points to `family-hub-bb` and forwards `/v1/**` to the `family-hub-api` Cloud Run service in `us-central1`. Verify the dedicated target before deploying. [Firebase Hosting and Cloud Run](https://firebase.google.com/docs/hosting/cloud-run)
 
-The data repository uses a private default branch named `main`, with `family.json` and an empty `entries/` directory at setup. Keep its visibility **Private** and its Pages feature disabled. An alternative private data repository needs the same structure. The browser writes to the configured repository's default branch, so allow the Family Hub deploy key and the authorized ChatGPT GitHub installation to write to that branch.
+The data repository uses a private default branch named `main`, with `family.json` and an empty `entries/` directory at setup. Keep its visibility **Private** and its Pages feature disabled. Allow the repository-scoped Family Hub deploy key and the authorized ChatGPT GitHub installation to write to the default branch. [GitHub deploy keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys)
 
-Only trusted maintainers should be able to change the Pages code in wort-hop. GitHub Pages uses the same web origin for the two apps, and a compromised deployment could run code at that origin. Personal records remain in the private Git history after edits and deletion from the planner. Keep private content and credentials out of the public source, commit messages, issues and pull requests.
-
-[GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [GitHub Contents API](https://docs.github.com/en/rest/repos/contents)
+Only trusted maintainers should be able to publish the Family Hub site. Personal records remain in the private Git history after edits and deletion from the planner. Keep private content and credentials out of the public source, commit messages, issues and pull requests.
 
 ## Data and ChatGPT
 
@@ -27,4 +25,4 @@ Only trusted maintainers should be able to change the Pages code in wort-hop. Gi
 
 ## Local validation
 
-Run `node --test tests/family-hub.test.mjs` and `node --test tests/quick-run.test.cjs` from the wort-hop checkout. Serve `dist/` on a loopback HTTP server and open `/family-hub/` to try the demo. Run `node --test tests/family-hub-auth.test.mjs` to check the sign-in API and exercise Git writes against a temporary local repository.
+Run `node --test tests/family-hub.test.mjs tests/family-hub-auth.test.mjs tests/quick-run.test.cjs` from the wort-hop checkout. Serve `dist/family-hub/` on a loopback HTTP server to try the demo. The tests cover sign-in, forwarding same-origin requests, and editing entries against a temporary local Git repository.

@@ -1,7 +1,5 @@
 import { HubError } from './github.mjs';
 
-const API_ORIGIN = 'https://family-hub-api-153145247348.us-central1.run.app';
-
 export class FamilyHubStore {
   #session = '';
   #abort = new AbortController();
@@ -9,10 +7,11 @@ export class FamilyHubStore {
   async #request(path, method = 'GET', body, keepalive = false) {
     let response;
     try {
-      response = await fetch(API_ORIGIN + '/v1' + path, {
+      response = await fetch('/v1' + path, {
         method, ...(keepalive ? { keepalive } : { signal: this.#abort.signal }),
-        cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+        cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'same-origin',
         headers: {
+          'X-Family-Hub-Client': 'web',
           ...(this.#session ? { Authorization: 'Bearer ' + this.#session } : {}),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
         },
