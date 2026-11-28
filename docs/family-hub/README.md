@@ -10,6 +10,12 @@ The website uses an authenticated Cloud Run API. The browser sends the login ove
 
 On iPhone, open the planner in Safari and choose **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app** or **Add to Home screen**. Open the installed app and connect there. English and Spanish and light and dark themes are available from the top bar.
 
+## Enable phone notifications
+
+Open the installed Family Hub app, sign in and choose **Settings → Enable notifications**. Allow Family Hub notifications when your phone asks, then choose **Send test notification**. On iPhone, use the Home Screen app on iOS 16.4 or later. Each phone enables notifications separately. You can turn them off in Family Hub Settings or your device settings. [Web Push on iOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Family Hub checks every 15 minutes for reminders and updates to ChatGPT requests. Timed appointments send a reminder an hour before by default. If an appointment has its own reminder times, Family Hub uses those. Notifications use generic text and open the app for details.
+
 ## Deployment and data access
 
 The Family Hub web app lives at `dist/family-hub/` in the source repository. To publish it to its dedicated Firebase Hosting site, run `firebase deploy --project monday-webhook-dcd8d --only hosting --config firebase.family-hub.json` from the repository root. The config points to `family-hub-bb` and forwards `/v1/**` to the `family-hub-api` Cloud Run service in `us-central1`. Verify the dedicated target before deploying. [Firebase Hosting and Cloud Run](https://firebase.google.com/docs/hosting/cloud-run)
@@ -25,4 +31,4 @@ Only trusted maintainers should be able to publish the Family Hub site. Personal
 
 ## Local validation
 
-Run `node --test tests/family-hub.test.mjs tests/family-hub-auth.test.mjs tests/quick-run.test.cjs` from the wort-hop checkout. Serve `dist/family-hub/` on a loopback HTTP server to try the demo. The tests cover sign-in, forwarding same-origin requests, and editing entries against a temporary local Git repository.
+Run `npm ci --prefix family-hub-server`, then `node --test tests/family-hub*.test.mjs tests/quick-run.test.cjs` from the wort-hop checkout. Serve `dist/family-hub/` on a loopback HTTP server to try the demo. The tests cover sign-in, planner edits, device opt-in and notification delivery rules.

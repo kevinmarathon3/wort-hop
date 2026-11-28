@@ -1,0 +1,10 @@
+{
+  "name": "family-hub-api",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@google-cloud/storage": "9.0.0",
+    "google-auth-library": "11.3.4",
+    "web-push": "4.0.0"
+  }
+}

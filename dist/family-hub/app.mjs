@@ -61,6 +61,8 @@ const filters = { tasks: 'all', shopping: 'all' };
 let installPrompt;
 let noticeTimer;
 let opener;
+let pushSetup = null;
+let pushMessage = 'pushLoading';
 
 const t = key => text[language][key] ?? text.en[key] ?? key;
 const locale = () => language === 'es' ? 'es-MX' : 'en-US';
@@ -352,7 +354,86 @@ function settings() {
     escape(t('access')) + '</h2><p class="help">' + escape(t('refreshHelp')) + '</p><div class="actions">' +
     (mode === 'private' ? button('sync', t('sync'), { glyph: 'refresh', disabled: busy }) : '') +
     (!installPrompt ? button('install', t('install'), { glyph: 'download' }) : '') +
-    '</div></section></div>';
+    '</div></section>' + (mode === 'private' ? '<section class="panel stack" id="push-settings">' +
+      pushSettings() + '</section>' : '') + '</div>';
+}
+
+function pushSettings() {
+  const enabled = pushSetup?.subscription && pref('push-enabled') === 'yes';
+  const message = pushSetup ? (enabled ? 'pushEnabled' : 'pushHelp') : pushMessage;
+  return '<h2>' + escape(t('notifications')) + '</h2><p class="help">' + escape(t(message)) + '</p>' +
+    (pushSetup ? '<div class="actions">' + (enabled ?
+      button('push-test', t('pushTest'), { glyph: 'bell' }) + button('push-off', t('pushDisable')) :
+      button('push-on', t('pushEnable'), { glyph: 'bell' })) + '</div>' : '');
+}
+
+function renderPushSettings() {
+  const panel = $('#push-settings');
+  if (panel) panel.innerHTML = pushSettings();
+}
+
+async function preparePush() {
+  const active = store;
+  if (!active) return;
+  pushSetup = null;
+  pushMessage = 'pushUnavailable';
+  try {
+    if (!('PushManager' in window) || !('Notification' in window) || !('serviceWorker' in navigator)) {
+      pushMessage = 'pushInstall';
+    } else if (Notification.permission === 'denied') {
+      pushMessage = 'pushDenied';
+    } else {
+      pushMessage = 'pushLoading';
+      renderPushSettings();
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) throw new Error('pushUnavailable');
+      const [{ publicKey }, subscription] = await Promise.all([active.pushKey(), registration.pushManager.getSubscription()]);
+      if (active !== store) return;
+      const key = publicKey.replace(/-/g, '+').replace(/_/g, '/');
+      pushSetup = { registration, subscription, key: Uint8Array.from(atob(key), char => char.charCodeAt(0)) };
+    }
+  } catch {
+    if (active === store) pushMessage = 'pushUnavailable';
+  } finally {
+    if (active === store) renderPushSettings();
+  }
+}
+
+async function changePush(action, control) {
+  const active = store;
+  const setup = pushSetup;
+  if (!active || !setup) return;
+  for (const button of control.parentElement.querySelectorAll('button')) button.disabled = true;
+  try {
+    if (action === 'push-on') {
+      const subscription = setup.subscription ?? await setup.registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: setup.key
+      });
+      setup.subscription = subscription;
+      await active.enablePush(subscription.toJSON(), language);
+      pref('push-enabled', 'yes');
+      announce(t('pushEnabled'));
+    } else if (action === 'push-off') {
+      await active.disablePush(setup.subscription.endpoint);
+      pref('push-enabled', 'no');
+      await setup.subscription.unsubscribe();
+      setup.subscription = null;
+      announce(t('pushDisabled'));
+    } else {
+      await active.testPush(setup.subscription.endpoint);
+      announce(t('pushTestSent'));
+    }
+  } catch (error) {
+    if (Notification.permission === 'denied') {
+      pushSetup = null;
+      pushMessage = 'pushDenied';
+      announce(t('pushDenied'));
+    } else {
+      announce(t(Object.hasOwn(text[language], error.code || '') ? error.code : 'pushUnavailable'));
+    }
+  } finally {
+    if (active === store) renderPushSettings();
+  }
 }
 
 function render() {
@@ -644,6 +725,7 @@ function lock() {
   familySha = null;
   entries.clear();
   busy = false;
+  pushSetup = null;
   mode = 'locked';
   route = 'dashboard';
   calDate = today();
@@ -705,6 +787,7 @@ document.addEventListener('click', async event => {
       if (mode === 'locked' || !routes.includes(value)) return;
       route = value;
       render();
+      if (value === 'settings' && mode === 'private') void preparePush();
       window.scrollTo(0, 0);
       main.focus({ preventScroll: true });
       break;
@@ -723,6 +806,9 @@ document.addEventListener('click', async event => {
     case 'edit': editor({ id: value }); break;
     case 'ask-delete': deleteDialog(value); break;
     case 'sync': await sync(); break;
+    case 'push-on':
+    case 'push-off':
+    case 'push-test': await changePush(action, target); break;
     case 'toggle': await toggle(value, date, target); break;
     case 'calmode':
       calMode = value;

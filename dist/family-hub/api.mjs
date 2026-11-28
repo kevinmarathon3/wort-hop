@@ -54,4 +54,20 @@ export class FamilyHubStore {
   deleteEntry(id, sha) {
     return this.#request('/entries/' + id, 'DELETE', { sha });
   }
+
+  pushKey() {
+    return this.#request('/push');
+  }
+
+  enablePush(subscription, language) {
+    return this.#request('/push', 'PUT', { subscription, language });
+  }
+
+  disablePush(endpoint) {
+    return this.#request('/push', 'DELETE', { endpoint });
+  }
+
+  testPush(endpoint) {
+    return this.#request('/push/test', 'POST', { endpoint });
+  }
 }

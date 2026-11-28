@@ -37,7 +37,7 @@ async function body(request, limit) {
   }
 }
 
-export function createFamilyHubServer({ origin, auth, storage }) {
+export function createFamilyHubServer({ origin, auth, storage, push }) {
   if (typeof origin !== 'string' || new URL(origin).origin !== origin) throw new TypeError('Invalid Family Hub origin.');
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -47,6 +47,15 @@ export function createFamilyHubServer({ origin, auth, storage }) {
     const { method, url, headers } = request;
     if (method === 'GET' && ['/healthz', '/v1/healthz'].includes(url)) {
       return send(response, 200, { ready: true });
+    }
+    if (method === 'POST' && url === '/internal/push') {
+      if (!push || !await push.authorize(headers.authorization)) return send(response, 403, { error: 'accessDenied' });
+      try {
+        return send(response, 200, await push.dispatch());
+      } catch {
+        console.error('Family Hub push dispatch failed.');
+        return send(response, 503, { error: 'pushDeliveryFailed' });
+      }
     }
     const allowedOrigin = headers.origin === origin;
     const sameOriginClient = headers.origin === undefined && headers['x-family-hub-client'] === 'web';
@@ -69,6 +78,21 @@ export function createFamilyHubServer({ origin, auth, storage }) {
       if (!auth.verify(headers.authorization)) return send(response, 401, { error: 'unauthorized' });
       if (method === 'DELETE' && url === '/v1/session') {
         auth.logout(headers.authorization);
+        return send(response, 204);
+      }
+      if (push && url === '/v1/push' && method === 'GET') {
+        return send(response, 200, { publicKey: push.publicKey });
+      }
+      if (push && url === '/v1/push' && method === 'PUT') {
+        await push.subscribe(await body(request, 4096));
+        return send(response, 204);
+      }
+      if (push && url === '/v1/push' && method === 'DELETE') {
+        await push.remove((await body(request, 4096)).endpoint);
+        return send(response, 204);
+      }
+      if (push && url === '/v1/push/test' && method === 'POST') {
+        await push.test((await body(request, 4096)).endpoint);
         return send(response, 204);
       }
       if (method === 'GET' && url === '/v1/planner') {
@@ -118,6 +142,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     remote: 'ssh://git@ssh.github.com:443/kevinmarathon3/family-hub-data.git',
     privateKey, knownHosts: fileURLToPath(new URL('./known_hosts', import.meta.url))
   });
-  const server = createFamilyHubServer({ origin, auth: createAuth(config), storage });
+  const bucket = process.env.FAMILY_HUB_PUSH_BUCKET;
+  let push;
+  if (bucket) {
+    const { createCloudPushService } = await import('./push.mjs');
+    push = createCloudPushService({ bucket, storage, audience: process.env.FAMILY_HUB_PUSH_AUDIENCE,
+      scheduler: process.env.FAMILY_HUB_PUSH_SCHEDULER,
+      config: await readConfig(process.env.FAMILY_HUB_PUSH_FILE || '/run/family-hub/push/config.json') });
+  }
+  const server = createFamilyHubServer({ origin, auth: createAuth(config), storage, push });
   server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => console.log('Family Hub API ready.'));
 }
