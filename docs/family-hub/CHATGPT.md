@@ -10,7 +10,7 @@
 
 In **ChatGPT Work → Scheduled → New task**, choose a recurring time-based task. For example, use **daily at 7:30 a.m. in America/Mexico_City**. Choose the connected GitHub tool and use the prompt below. Run it once manually from Scheduled, if available, and check that it reads the private repository. Then review the first scheduled run and enable the notifications you want in ChatGPT settings. Choose a cadence your account supports. Checks happen at the chosen time, so a task running once a day may report a reminder after its timestamp.
 
-Availability of scheduled tasks and their connected tools depends on the account and workspace. If the cloud task cannot read the full repository, use a local **Codex scheduled task** with access to the authenticated GitHub connection or GitHub CLI on the computer you leave running. Test the same prompt and access in a regular local chat first. If using GitHub CLI, pass credentials through its authenticated session and grant any network permissions required for unattended runs. The application uses free GitHub infrastructure independently of ChatGPT account features.
+Availability of scheduled tasks and their connected tools depends on the account and workspace. If the cloud task cannot read the full repository, use a local **Codex scheduled task** with access to the authenticated GitHub connection or GitHub CLI on the computer you leave running. Test the same prompt and access in a regular local chat first. If using GitHub CLI, pass credentials through its authenticated session and grant any network permissions required for unattended runs.
 
 ## Leave a request in Notes
 

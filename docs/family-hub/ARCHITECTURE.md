@@ -32,3 +32,12 @@ ChatGPT uses its own GitHub installation to access the same structured JSON. The
 Cloud Scheduler invokes the separate notification endpoint with its dedicated service account. The API verifies a Google-signed ID token and sends generic Web Push alerts to opted-in web apps. The private Cloud Storage bucket holds device subscriptions and a short delivery history. Personal planner records stay in GitHub. [Cloud Scheduler HTTP authentication](https://docs.cloud.google.com/scheduler/docs/http-target-auth)
 
 Cloud Run uses request-based billing, zero minimum instances and one maximum instance. Cloud Build builds the image from a committed source snapshot and stores it in a dedicated Artifact Registry repository. The Google Cloud and Firebase free allowances are shared with other workloads.
+
+## From Notes to Done
+
+Either family member can use **Notes → Ask ChatGPT** to leave a planner request. The existing **Family Hub Agenda & Reminders** scheduled task reads the queue, makes the requested planner edits, and writes a short reply and the **Done** status together. **Needs input** shows a question that the family can answer by editing and requeuing the request. Change the task's hours, reminders and standing instructions in ChatGPT Scheduled.
+
+## Proposed integrations
+
+- **Activo** can reuse the existing ChatGPT booking skill. A Family Hub request would supply the preferred class or appointment, date, time and acceptable alternatives. The skill would check availability and return any choice that needs review. A confirmed booking would become a Family Hub calendar entry, with a confirmation reference in the request reply. Use the request ID and provider confirmation to reconcile a retried run.
+- **Walmart** can start from the shared shopping list and items from favorites or a past order the family selects. After the user connects the Walmart account, a shopping workflow could match products, package sizes and quantities, flag substitutions, and prepare the cart. The family would review the cart, delivery slot and total before checking out. [Walmart México app](https://play.google.com/store/apps/details?hl=es_MX&id=com.walmart.mg)
