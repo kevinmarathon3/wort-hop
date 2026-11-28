@@ -39,5 +39,5 @@ Either family member can use **Notes → Ask ChatGPT** to leave a planner reques
 
 ## Activo and Walmart
 
-- **Activo** holds the requested visit, booking window and a separate confirmation per person in one private record. The opening alert directs you to the booking tab. Both the web calendar and the agenda task use the confirmed times. A paid reservation is completed with the family's review in AgendaPro.
+- **Activo** holds the requested visit, booking window and a separate confirmation per person in one private record. The opening alert directs you to the booking tab. Both the web calendar and the agenda task use the confirmed times. AgendaPro handles the reservation and the family pays at Activo. ChatGPT may need approval to submit the reservation. [ChatGPT browser approvals](https://learn.chatgpt.com/docs/browser)
 - **Walmart** can start from the shared shopping list and items from favorites or a past order the family selects. After the user connects the Walmart account, a shopping workflow could match products, package sizes and quantities, flag substitutions, and prepare the cart. The family would review the cart, delivery slot and total before checking out. [Walmart México app](https://play.google.com/store/apps/details?hl=es_MX&id=com.walmart.mg)

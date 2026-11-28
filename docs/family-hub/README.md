@@ -18,7 +18,7 @@ Family Hub checks every five minutes for reminders and updates to ChatGPT reques
 
 ## Plan an Activo visit
 
-In **Activo → Add Activo date**, pick a visit, the two people and when to start checking for the passes. Times use Mexico City time. Enabled phones get a booking-window alert on the next five-minute notification check. Open the Activo booking page and review the price and availability before completing the booking. [Activo Chapultepec booking](https://activo.site.agendapro.com/mx)
+In **Activo → Add Activo date**, pick a visit, the two people and when to start checking for the passes. Times use Mexico City time. Enabled phones get a booking-window alert on the next five-minute notification check. Reserve in AgendaPro and pay at Activo. ChatGPT Work asks for approval before submitting the reservation. [Activo Chapultepec booking](https://activo.site.agendapro.com/mx) · [ChatGPT browser approvals](https://learn.chatgpt.com/docs/browser)
 
 Use **Record confirmation** for each person and enter the actual date and time from the booking. The tab shows which passes are confirmed, and the shared calendar displays those confirmed visits. If both passes share a slot, the agenda shows one appointment with both names.
 
