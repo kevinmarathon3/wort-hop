@@ -70,4 +70,16 @@ export class FamilyHubStore {
   testPush(endpoint) {
     return this.#request('/push/test', 'POST', { endpoint });
   }
+
+  calendarStatus() {
+    return this.#request('/calendar');
+  }
+
+  createCalendar() {
+    return this.#request('/calendar', 'POST');
+  }
+
+  revokeCalendar() {
+    return this.#request('/calendar', 'DELETE');
+  }
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { HubError, MAX_FILE_BYTES } from '../dist/family-hub/github.mjs';
 import { createAuth } from './auth.mjs';
 import { createGitStore } from './git-store.mjs';
+import { CALENDAR_PATH, CALENDAR_ROOT, createCloudCalendarService } from './calendar.mjs';
 
 const ROUTE = /^\/v1\/entries\/([a-f0-9-]+)$/;
 const BODY_LIMIT = MAX_FILE_BYTES * 2;
@@ -37,7 +38,7 @@ async function body(request, limit) {
   }
 }
 
-export function createFamilyHubServer({ origin, auth, storage, push }) {
+export function createFamilyHubServer({ origin, auth, storage, push, calendar }) {
   if (typeof origin !== 'string' || new URL(origin).origin !== origin) throw new TypeError('Invalid Family Hub origin.');
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -47,6 +48,20 @@ export function createFamilyHubServer({ origin, auth, storage, push }) {
     const { method, url, headers } = request;
     if (method === 'GET' && ['/healthz', '/v1/healthz'].includes(url)) {
       return send(response, 200, { ready: true });
+    }
+    if (url.startsWith(CALENDAR_ROOT)) {
+      const match = CALENDAR_PATH.exec(url);
+      try {
+        if (!calendar || !match || !['GET', 'HEAD'].includes(method) || !await calendar.accepts(match[1])) {
+          return send(response, 404);
+        }
+        const content = method === 'GET' ? await calendar.feed() : undefined;
+        response.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
+        return response.end(content);
+      } catch {
+        console.error('Family Hub calendar feed failed.');
+        return send(response, 503);
+      }
     }
     if (method === 'POST' && url === '/internal/push') {
       if (!push || !await push.authorize(headers.authorization)) return send(response, 403, { error: 'accessDenied' });
@@ -75,7 +90,8 @@ export function createFamilyHubServer({ origin, auth, storage, push }) {
         if (result.error === 'loginLimited') response.setHeader('Retry-After', '60');
         return send(response, result.error ? (result.error === 'loginLimited' ? 429 : 401) : 200, result);
       }
-      if (!auth.verify(headers.authorization)) return send(response, 401, { error: 'unauthorized' });
+      const session = auth.verify(headers.authorization);
+      if (!session) return send(response, 401, { error: 'unauthorized' });
       if (method === 'DELETE' && url === '/v1/session') {
         auth.logout(headers.authorization);
         return send(response, 204);
@@ -94,6 +110,15 @@ export function createFamilyHubServer({ origin, auth, storage, push }) {
       if (push && url === '/v1/push/test' && method === 'POST') {
         await push.test((await body(request, 4096)).endpoint);
         return send(response, 204);
+      }
+      if (url === '/v1/calendar') {
+        if (!calendar) return send(response, 503, { error: 'calendarUnavailable' });
+        if (method === 'GET') return send(response, 200, await calendar.status(session.username));
+        if (method === 'POST') return send(response, 201, await calendar.create(session.username));
+        if (method === 'DELETE') {
+          await calendar.revoke(session.username);
+          return send(response, 204);
+        }
       }
       if (method === 'GET' && url === '/v1/planner') {
         try {
@@ -150,6 +175,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       scheduler: process.env.FAMILY_HUB_PUSH_SCHEDULER,
       config: await readConfig(process.env.FAMILY_HUB_PUSH_FILE || '/run/family-hub/push/config.json') });
   }
-  const server = createFamilyHubServer({ origin, auth: createAuth(config), storage, push });
+  const calendarOrigin = process.env.FAMILY_HUB_CALENDAR_ORIGIN;
+  const calendar = bucket && calendarOrigin ? createCloudCalendarService({ bucket, origin: calendarOrigin, storage }) : undefined;
+  const server = createFamilyHubServer({ origin, auth: createAuth(config), storage, push, calendar });
   server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => console.log('Family Hub API ready.'));
 }

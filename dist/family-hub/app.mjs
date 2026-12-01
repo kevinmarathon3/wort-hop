@@ -66,6 +66,8 @@ let noticeTimer;
 let opener;
 let pushSetup = null;
 let pushMessage = 'pushLoading';
+let calendarState = null;
+let calendarBusy = false;
 
 const t = key => text[language][key] ?? text.en[key] ?? key;
 const locale = () => language === 'es' ? 'es-MX' : 'en-US';
@@ -388,7 +390,77 @@ function settings() {
     (mode === 'private' ? button('sync', t('sync'), { glyph: 'refresh', disabled: busy }) : '') +
     (!installPrompt ? button('install', t('install'), { glyph: 'download' }) : '') +
     '</div></section>' + (mode === 'private' ? '<section class="panel stack" id="push-settings">' +
-      pushSettings() + '</section>' : '') + '</div>';
+      pushSettings() + '</section><section class="panel stack" id="calendar-settings" aria-labelledby="apple-calendar-heading">' +
+      calendarSettings() + '</section>' : '') + '</div>';
+}
+
+function calendarSettings() {
+  const active = calendarState?.active;
+  const url = calendarState?.url;
+  const primary = { css: 'button primary', disabled: calendarBusy };
+  let controls = '';
+  if (calendarState?.unavailable) controls = button('calendar-load', t('calendarRetry'), primary);
+  else if (calendarState) {
+    controls = url ? button('calendar-copy', t('calendarCopy'), primary) :
+      button('calendar-create', t(active ? 'calendarReplace' : 'calendarCreate'), primary);
+    if (active) controls += button('calendar-revoke', t('calendarRevoke'), { disabled: calendarBusy });
+  }
+  return '<h2 id="apple-calendar-heading">' + escape(t('appleCalendar')) + '</h2>' +
+    '<p class="help">' + escape(t('calendarHelp')) + '</p>' +
+    (!calendarState || calendarState.unavailable || (active && !url) ?
+      '<p class="help" role="status">' + escape(t(!calendarState ? 'calendarLoading' :
+        calendarState.unavailable ? 'calendarUnavailable' : 'calendarActive')) + '</p>' : '') +
+    (url ? field(t('calendarLink'), input('apple-calendar-link', url, 'url', ' readonly spellcheck="false"')) +
+      '<p class="help">' +
+      escape(t('calendarInstructions')) + '</p><p class="help">' + escape(t('calendarPrivate')) + '</p>' : '') +
+    (controls ? '<div class="actions">' + controls + '</div>' : '');
+}
+
+function renderCalendarSettings() {
+  const panel = $('#calendar-settings');
+  if (panel) panel.innerHTML = calendarSettings();
+}
+
+async function changeCalendar(action) {
+  const active = store;
+  if (!active || calendarBusy) return;
+  if (action === 'calendar-copy') {
+    const link = $('[name="apple-calendar-link"]');
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.value);
+      if (active === store) announce(t('calendarCopied'));
+    } catch {
+      link.focus();
+      link.select();
+      if (active === store) announce(t('calendarSelect'));
+    }
+    return;
+  }
+  const creating = action === 'calendar-create';
+  const revoking = action === 'calendar-revoke';
+  if (creating && calendarState?.active && !window.confirm(t('calendarReplaceConfirm'))) return;
+  if (revoking && !window.confirm(t('calendarRevokeConfirm'))) return;
+  calendarBusy = true;
+  renderCalendarSettings();
+  try {
+    const result = creating ? await active.createCalendar() : revoking ? await active.revokeCalendar() :
+      await active.calendarStatus();
+    if (active !== store) return;
+    calendarState = result || { active: false };
+    if (revoking) announce(t('calendarRevoked'));
+  } catch (error) {
+    if (active !== store) return;
+    if (error.code === 'unauthorized') showError(error);
+    else if (creating || revoking) announce(t('calendarUnavailable'), true);
+    else calendarState = { unavailable: true };
+  } finally {
+    if (active === store) {
+      calendarBusy = false;
+      renderCalendarSettings();
+      if (creating || revoking) $('#calendar-settings button')?.focus({ preventScroll: true });
+    }
+  }
 }
 
 function pushSettings() {
@@ -831,6 +903,8 @@ function lock() {
   entries.clear();
   busy = false;
   pushSetup = null;
+  calendarState = null;
+  calendarBusy = false;
   mode = 'locked';
   route = 'dashboard';
   calDate = today();
@@ -892,7 +966,10 @@ document.addEventListener('click', async event => {
       if (mode === 'locked' || !routes.includes(value)) return;
       route = value;
       render();
-      if (value === 'settings' && mode === 'private') void preparePush();
+      if (value === 'settings' && mode === 'private') {
+        void preparePush();
+        if (!calendarState || calendarState.unavailable) void changeCalendar('calendar-load');
+      }
       window.scrollTo(0, 0);
       main.focus({ preventScroll: true });
       break;
@@ -916,6 +993,10 @@ document.addEventListener('click', async event => {
     case 'push-on':
     case 'push-off':
     case 'push-test': await changePush(action, target); break;
+    case 'calendar-load':
+    case 'calendar-create':
+    case 'calendar-copy':
+    case 'calendar-revoke': await changeCalendar(action); break;
     case 'toggle': await toggle(value, date, target); break;
     case 'calmode':
       calMode = value;

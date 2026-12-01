@@ -1,6 +1,6 @@
 const SCOPE = self.registration.scope;
 const PREFIX = 'family-hub-shell:' + SCOPE;
-const CACHE = PREFIX + 'v6';
+const CACHE = PREFIX + 'v7';
 const SHELL = [
   './', './index.html', './app.css', './app.mjs', './model.mjs', './api.mjs', './github.mjs', './strings.mjs',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',

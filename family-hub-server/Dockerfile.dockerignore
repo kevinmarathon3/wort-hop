@@ -4,6 +4,8 @@
 !family-hub-server/git-store.mjs
 !family-hub-server/server.mjs
 !family-hub-server/push.mjs
+!family-hub-server/calendar.mjs
+!family-hub-server/cloud-json.mjs
 !family-hub-server/package.json
 !family-hub-server/package-lock.json
 !family-hub-server/known_hosts

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { Storage } from '@google-cloud/storage';
 import { OAuth2Client } from 'google-auth-library';
 import { sendNotification } from 'web-push';
 import { HubError } from '../dist/family-hub/github.mjs';
 import { activoAppointments, addDays, isDone, occurrenceReminder, occurrencesBetween, today, wallTime } from '../dist/family-hub/model.mjs';
+import { cloudJsonState } from './cloud-json.mjs';
 
 const WINDOW = 45 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -72,21 +72,14 @@ export function pushEvents(entries, now) {
 }
 
 function cloudState(bucket) {
-  const file = new Storage().bucket(bucket).file(STATE);
+  const state = cloudJsonState(bucket, STATE);
   return {
     async load() {
-      try {
-        const [{ generation }] = await file.getMetadata();
-        const [contents] = await file.bucket.file(STATE, { generation }).download();
-        return { generation, devices: JSON.parse(contents.toString()) };
-      } catch (error) {
-        if (error.code === 404) return { generation: 0, devices: {} };
-        throw error;
-      }
+      const { generation, data: devices } = await state.load();
+      return { generation, devices };
     },
     save({ generation, devices }) {
-      return file.save(JSON.stringify(devices), { resumable: false, contentType: 'application/json',
-        preconditionOpts: { ifGenerationMatch: generation } });
+      return state.save({ generation, data: devices });
     }
   };
 }

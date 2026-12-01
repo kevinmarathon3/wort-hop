@@ -16,6 +16,12 @@ Open the installed Family Hub app, sign in and choose **Settings → Enable noti
 
 Family Hub checks every five minutes for reminders and updates to ChatGPT requests. Timed appointments send a reminder an hour before by default. If an appointment has its own reminder times, Family Hub uses those. Notifications use generic text and open the app for details.
 
+## See the family agenda in Apple Calendar
+
+Each person signs in to Family Hub, opens **Settings → Apple Calendar**, chooses **Create private link**, and copies the link. On iPhone, go to **Calendar → Calendars → Add Calendar → Add Subscription Calendar**, paste the link, and follow the prompt to add the subscription. For a Lock Screen glance, touch and hold the Lock Screen, choose **Customize → Lock Screen**, tap the widget area, and add a Calendar widget. [Calendar subscriptions](https://support.apple.com/guide/iphone/use-multiple-calendars-iph3d1110d4/ios) · [Lock Screen widgets](https://support.apple.com/en-gb/118610)
+
+Calendar shows appointments, confirmed Activo visits, dated open tasks and reminders, and pending occurrences of recurring items. Entries with a time use Mexico City time. Entries without a time appear all day. The subscription is read-only and covers the past 7 days and next 90 days. Apple controls when it refreshes. Use Family Hub notifications for time-sensitive reminders. Anyone with the link can read the event titles and dates. If you need to disconnect a subscription or get a new link, use **Revoke link** or **Replace link** in Family Hub.
+
 ## Plan an Activo visit
 
 In **Activo → Add Activo date**, pick a visit, the two people and when to start checking for the passes. Times use Mexico City time. Enabled phones get a booking-window alert on the next five-minute notification check. Reserve in AgendaPro and pay at Activo. ChatGPT Work asks for approval before submitting the reservation. [Activo Chapultepec booking](https://activo.site.agendapro.com/mx) · [ChatGPT browser approvals](https://learn.chatgpt.com/docs/browser)
