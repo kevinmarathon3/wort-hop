@@ -9,7 +9,8 @@ const updatedAt = '2026-12-01T02:30:00Z';
 const now = () => new Date('2026-12-02T02:30:00Z');
 const rows = (...entries) => entries.map(entry => ({ entry }));
 const item = (id, type, dueDate, options = {}) => ({
-  id, type, dueDate, title: id, updatedAt, status: 'open', completedOccurrences: [], ...options
+  id, type, dueDate, title: id, createdAt: updatedAt, updatedAt, priority: 'normal', status: 'open',
+  completedOccurrences: [], ...options
 });
 
 test('calendar exports pending Mexico City occurrences and confirmed Activo slots with minimal metadata', () => {
@@ -29,7 +30,7 @@ test('calendar exports pending Mexico City occurrences and confirmed Activo slot
   const pending = item('pending-pass', 'note', '2026-12-08', { activo: { confirmations: [] } });
   const feed = renderCalendar(rows(appointment, task, recurring, done, pending,
     item('completed-task', 'task', '2026-12-01', { status: 'done' }),
-    item('undated-task', 'task', null), item('shopping', 'shopping', '2026-12-01'),
+    item('shopping', 'shopping', '2026-12-01'),
     item('note', 'note', '2026-12-01'), item('far-future', 'task', '2027-04-01')), now());
 
   assert.ok(feed.startsWith('BEGIN:VCALENDAR\r\n'));
@@ -45,13 +46,40 @@ test('calendar exports pending Mexico City occurrences and confirmed Activo slot
   assert.ok(!lines.some(line => line.startsWith('ATTENDEE:')));
   assert.ok(feed.replace(/\r\n /g, '').includes('SUMMARY:' +
     'Iñaki\\; Ale\\, ☀️ '.repeat(8) + '\\nATTENDEE: injected'));
-  assert.doesNotMatch(feed, /PRIVATE|completed-task|undated-task|pending-pass|far-future|swim-2026-12-12/);
+  assert.doesNotMatch(feed, /PRIVATE|completed-task|pending-pass|far-future|swim-2026-12-12/);
   assert.match(renderCalendar(rows({ ...appointment, dueDate: '2026-12-06' }), now()), /UID:appointment@family-hub/);
+});
+
+test('calendar shows up to three open undated tasks and moves them at Mexico City midnight', () => {
+  const priorityTask = item('priority', 'task', null, { priority: 'high', title: 'Pagar el agua' });
+  const olderTask = item('older', 'task', null, { createdAt: '2026-11-26T10:00:00Z', status: 'in_progress' });
+  const middleTask = item('middle', 'task', null, { createdAt: '2026-11-29T10:00:00Z' });
+  const newerTask = item('newer', 'task', null);
+  const dataset = rows(newerTask, priorityTask, middleTask, olderTask,
+    item('low', 'task', null, { priority: 'low', createdAt: '2026-11-24T10:00:00Z' }),
+    item('completed', 'task', null, { status: 'done', priority: 'high' }),
+    item('shopping', 'shopping', null, { priority: 'high' }),
+    item('date-kept', 'task', '2026-12-05'));
+  const feed = renderCalendar(dataset, now());
+  assert.match(feed, /UID:priority@family-hub\r\nDTSTAMP:20261201T060000Z\r\nDTSTART;VALUE=DATE:20261201\r\nLAST-MODIFIED:20261201T060000Z\r\nTRANSP:TRANSPARENT\r\nSUMMARY:Pagar el agua/);
+  assert.match(feed, /SUMMARY:older/);
+  assert.match(feed, /SUMMARY:middle/);
+  assert.match(feed, /DTSTART;VALUE=DATE:20261205/);
+  assert.doesNotMatch(feed, /SUMMARY:(newer|low|completed|shopping)/);
+  assert.equal(feed.match(/DTSTART;VALUE=DATE:20261201/g).length, 3);
+
+  const tomorrow = renderCalendar(dataset, new Date('2026-12-02T06:00:00Z'));
+  assert.match(tomorrow, /UID:priority@family-hub\r\nDTSTAMP:20261202T060000Z\r\nDTSTART;VALUE=DATE:20261202/);
+  assert.doesNotMatch(tomorrow, /DTSTART;VALUE=DATE:20261201/);
+  assert.equal(priorityTask.dueDate, null);
+  const after = renderCalendar(rows({ ...priorityTask, status: 'done' }, olderTask, middleTask, newerTask), now());
+  assert.doesNotMatch(after, /SUMMARY:Pagar el agua/);
+  assert.match(after, /SUMMARY:newer/);
 });
 
 test('calendar links are isolated, follow planner edits, and require an active token', async context => {
   let state = { generation: 0, data: {} };
-  let entries = rows(item('task', 'task', '2026-12-01', { title: 'Initial title' }));
+  let entries = rows(item('task', 'task', null, { title: 'Initial title' }));
   let plannerReads = 0;
   const storage = { load() { plannerReads++; return { entries }; } };
   const calendar = createCalendarService({ origin, storage, now, state: {

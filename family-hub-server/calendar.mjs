@@ -1,11 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HubError } from '../dist/family-hub/github.mjs';
-import { activoAppointments, addDays, isDone, occurrencesBetween, today, wallTime } from '../dist/family-hub/model.mjs';
+import { PRIORITIES, activoAppointments, addDays, isDone, occurrencesBetween, today, wallTime } from '../dist/family-hub/model.mjs';
 import { cloudJsonState } from './cloud-json.mjs';
 
 export const CALENDAR_ROOT = '/calendar/feed/';
 export const CALENDAR_PATH = /^\/calendar\/feed\/([A-Za-z0-9_-]{43})\.ics$/;
 const TYPES = new Set(['appointment', 'task', 'reminder']);
+const UNDATED_TASK_LIMIT = 3;
 const tokenDigest = value => createHash('sha256').update(value).digest();
 const compactDate = value => value.replace(/-/g, '');
 const utcStamp = date => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -48,14 +49,26 @@ export function renderCalendar(entries, now = new Date()) {
       }
     }
   }
+  const undatedTasks = entries.map(({ entry }) => entry)
+    .filter(item => item.type === 'task' && !item.dueDate && item.status !== 'done')
+    .sort((left, right) => PRIORITIES.indexOf(right.priority) - PRIORITIES.indexOf(left.priority) ||
+      Date.parse(left.createdAt) - Date.parse(right.createdAt) || left.id.localeCompare(right.id))
+    .slice(0, UNDATED_TASK_LIMIT);
+  const dayStart = +wallTime(start, '00:00');
+  for (const item of undatedTasks) {
+    events.push({ item, date: start, uid: item.id + '@family-hub', undated: true });
+  }
   events.sort((left, right) => left.date.localeCompare(right.date) ||
     (left.item.dueTime || '').localeCompare(right.item.dueTime || '') || left.uid.localeCompare(right.uid));
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Family Hub//Family Calendar//EN',
     'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Family Hub'];
-  for (const { item, date, uid } of events) {
-    lines.push('BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + utcStamp(new Date(item.updatedAt)));
-    if (item.dueTime) lines.push('DTSTART:' + utcStamp(wallTime(date, item.dueTime)));
+  for (const { item, date, uid, undated } of events) {
+    const modifiedAt = Date.parse(item.updatedAt);
+    const stamp = utcStamp(new Date(undated ? Math.max(dayStart, modifiedAt) : modifiedAt));
+    lines.push('BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + stamp);
+    if (!undated && item.dueTime) lines.push('DTSTART:' + utcStamp(wallTime(date, item.dueTime)));
     else lines.push('DTSTART;VALUE=DATE:' + compactDate(date));
+    if (undated) lines.push('LAST-MODIFIED:' + stamp, 'TRANSP:TRANSPARENT');
     lines.push('SUMMARY:' + calendarText(item.title), 'END:VEVENT');
   }
   lines.push('END:VCALENDAR', '');

@@ -20,7 +20,9 @@ Family Hub checks every five minutes for reminders and updates to ChatGPT reques
 
 Each person signs in to Family Hub, opens **Settings → Apple Calendar**, chooses **Create private link**, and copies the link. On iPhone, go to **Calendar → Calendars → Add Calendar → Add Subscription Calendar**, paste the link, and follow the prompt to add the subscription. For a Lock Screen glance, touch and hold the Lock Screen, choose **Customize → Lock Screen**, tap the widget area, and add a Calendar widget. [Calendar subscriptions](https://support.apple.com/guide/iphone/use-multiple-calendars-iph3d1110d4/ios) · [Lock Screen widgets](https://support.apple.com/en-gb/118610)
 
-Calendar shows appointments, confirmed Activo visits, dated open tasks and reminders, and pending occurrences of recurring items. Entries with a time use Mexico City time. Entries without a time appear all day. The subscription is read-only and covers the past 7 days and next 90 days. Apple controls when it refreshes. Use Family Hub notifications for time-sensitive reminders. Anyone with the link can read the event titles and dates. If you need to disconnect a subscription or get a new link, use **Revoke link** or **Replace link** in Family Hub.
+Calendar shows appointments, confirmed Activo visits, dated open tasks and reminders, and pending occurrences of recurring items. It also shows up to three open tasks without due dates as individual all-day entries on today's date. Family Hub selects them by priority and then by oldest creation date. Check off tasks in Family Hub to remove them from the feed. Their due dates stay blank.
+
+Entries with a time use Mexico City time. Entries without a time appear all day. The read-only subscription covers the past 7 days and next 90 days for dated items. Apple controls when it refreshes and what appears in the Lock Screen widget. Use Family Hub notifications for time-sensitive reminders. Anyone with the link can read the event titles and dates. If you need to disconnect a subscription or get a new link, use **Revoke link** or **Replace link** in Family Hub.
 
 ## Plan an Activo visit
 
